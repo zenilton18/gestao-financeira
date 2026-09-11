@@ -8,32 +8,32 @@ use Illuminate\Http\Request;
 
 class MercadoLivreOrderController extends Controller
 {
-    /**
-     * Consulta um pedido do Mercado Livre
-     * e retorna todas as informações financeiras.
-     */
     public function index(
         Request $request,
         MercadoLivreOrderService $service
     ) {
-        $orderId = $request->get('order_id');
+        $orderId =
+            $request->get('order_id');
 
         if (!$orderId) {
             return response()->json([
                 'success' => false,
-                'message' => 'Informe o order_id.',
+                'message' =>
+                    'Informe o order_id.',
             ], 422);
         }
 
         try {
-            $connection = $service->getConnection(
-                $request->user()->id
-            );
+            $connection =
+                $service->getConnection(
+                    $request->user()->id
+                );
 
-            $resultado = $service->getOrderFinanceiro(
-                $connection,
-                (string) $orderId
-            );
+            $resultado =
+                $service->getOrderFinanceiro(
+                    $connection,
+                    (string) $orderId
+                );
 
             return response()->json([
                 'success' => true,
@@ -43,52 +43,96 @@ class MercadoLivreOrderController extends Controller
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
+                'message' =>
+                    $e->getMessage(),
+                'file' =>
+                    $e->getFile(),
+                'line' =>
+                    $e->getLine(),
             ], 500);
         }
     }
 
-    /**
-     * Importa um pedido do Mercado Livre
-     * e salva no banco de dados.
-     */
     public function importar(
         Request $request,
         MercadoLivreOrderService $service
     ) {
-        $orderId = $request->get('order_id');
+        $orderId =
+            $request->get('order_id');
 
         if (!$orderId) {
             return response()->json([
                 'success' => false,
-                'message' => 'Informe o order_id.',
+                'message' =>
+                    'Informe o order_id.',
             ], 422);
         }
 
         try {
-            $connection = $service->getConnection(
-                $request->user()->id
-            );
+            $connection =
+                $service->getConnection(
+                    $request->user()->id
+                );
 
-            $pedido = $service->salvarPedido(
-                $connection,
-                (string) $orderId
-            );
+            $pedido =
+                $service->salvarPedido(
+                    $connection,
+                    (string) $orderId
+                );
 
             return response()->json([
                 'success' => true,
-                'message' => 'Pedido importado com sucesso.',
+                'message' =>
+                    'Pedido importado com sucesso.',
                 'pedido' => $pedido,
             ]);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' => $e->getMessage(),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
+                'message' =>
+                    $e->getMessage(),
+                'file' =>
+                    $e->getFile(),
+                'line' =>
+                    $e->getLine(),
             ], 500);
         }
     }
+
+    public function importarTodos(
+        Request $request,
+        MercadoLivreOrderService $service
+    ) {
+        try {
+            set_time_limit(0);
+
+            $connection =
+                $service->getConnection(
+                    $request->user()->id
+                );
+
+            $resultado =
+                $service->importarTodosPedidos(
+                    $connection
+                );
+
+            return response()->json([
+                'success' => true,
+                'message' =>
+                    'Importação dos pedidos concluída.',
+                'resultado' => $resultado,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' =>
+                    $e->getMessage(),
+                'file' =>
+                    $e->getFile(),
+                'line' =>
+                    $e->getLine(),
+            ], 500);
+        }
+    }
+
 }

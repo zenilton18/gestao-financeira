@@ -13,6 +13,7 @@ use App\Http\Controllers\ShopeeWebhookController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreAuthController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreOrderController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreProductController;
+use App\Http\Controllers\ProdutoController;
 
 
 /*
@@ -42,6 +43,76 @@ Route::get('/dashboard/lancamentos-data', [
     'lancamentosPorData'
 ])->name('dashboard.lancamentos.data');
 
+
+Route::prefix('produtos')->group(function () {
+
+    /*
+     * Busca de produtos usada no cadastro financeiro.
+     *
+     * IMPORTANTE:
+     * Esta rota precisa ficar antes de /{produto}.
+     */
+
+    Route::get('/buscar', [
+        ContaController::class,
+        'buscarProdutos'
+    ])->name('produtos.buscar');
+
+
+    Route::get('/', [
+        ProdutoController::class,
+        'listar'
+    ])->name('produtos.listar');
+
+
+    Route::get('/criar', [
+        ProdutoController::class,
+        'criar'
+    ])->name('produtos.criar');
+
+
+    Route::post('/', [
+        ProdutoController::class,
+        'salvar'
+    ])->name('produtos.salvar');
+
+
+    Route::get('/{produto}', [
+        ProdutoController::class,
+        'visualizar'
+    ])->name('produtos.visualizar');
+
+
+    Route::get('/{produto}/editar', [
+        ProdutoController::class,
+        'editar'
+    ])->name('produtos.editar');
+
+
+    Route::put('/{produto}', [
+        ProdutoController::class,
+        'atualizar'
+    ])->name('produtos.atualizar');
+
+
+    Route::delete('/{produto}', [
+        ProdutoController::class,
+        'excluir'
+    ])->name('produtos.excluir');
+
+
+    Route::post('/{produto}/estoque/adicionar', [
+        ProdutoController::class,
+        'adicionarEstoque'
+    ])->name('produtos.estoque.adicionar');
+
+
+    Route::post('/{produto}/estoque/retirar', [
+        ProdutoController::class,
+        'retirarEstoque'
+    ])->name('produtos.estoque.retirar');
+
+});
 /*
 |--------------------------------------------------------------------------
 | Rotas Autenticadas
@@ -169,6 +240,31 @@ Route::middleware('auth')->group(function () {
             '/produtos',
             [MercadoLivreProductController::class, 'show']
         )->name('mercadolivre.produtos.show');
+        Route::get('/pedidos/importar-todos', [
+    MercadoLivreOrderController::class,
+    'importarTodos'
+])->name('mercadolivre.pedidos.importar.todos');
+
+         
+    Route::get(
+        '/produtos',
+        [MercadoLivreProductController::class, 'show']
+    )->name('mercadolivre.produtos.show');
+
+    Route::get(
+        '/produtos/lista',
+        [MercadoLivreProductController::class, 'listar']
+    )->name('mercadolivre.produtos.lista');
+
+    Route::get(
+        '/produtos/sincronizar',
+        [MercadoLivreProductController::class, 'sincronizar']
+    )->name('mercadolivre.produtos.sincronizar');
+
+    Route::get(
+        '/produtos/{id}/editar',
+        [MercadoLivreProductController::class, 'editar']
+    )->name('mercadolivre.produtos.editar');
     });
 });
 

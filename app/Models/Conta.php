@@ -26,26 +26,44 @@ class Conta extends Model
 
     protected $casts = [
         'data_vencimento' => 'date',
-        'data_pagamento'  => 'date',
-        'quantidade'      => 'integer',
-        'valor'           => 'float',
+        'data_pagamento' => 'date',
+        'quantidade' => 'integer',
+        'valor' => 'float',
     ];
 
     /**
-     * Escopo para filtrar apenas lançamentos financeiros normais (exclui vendas de produtos do saldo).
+     * Produto relacionado ao lançamento.
+     */
+    public function produto()
+    {
+        return $this->belongsTo(Produto::class, 'produto_id');
+    }
+
+    /**
+     * Retorna somente os lançamentos financeiros.
+     *
+     * Vendas de produtos ficam completamente separadas
+     * do financeiro normal.
      */
     public function scopeApenasFinanceiro($query)
     {
         return $query
             ->where(function ($q) {
                 $q->whereNull('centro_custo')
-                ->orWhere('centro_custo', '!=', 'venda_produtos');
-            })
-            ;
+                    ->orWhere('centro_custo', '!=', 'venda_produtos');
+            });
+            // ->where(function ($q) {
+            //     $q->whereNull('centro_custo')
+            //         ->orWhere('centro_custo', '!=', 'test');
+            // })
+            // ->where(function ($q) {
+            //     $q->whereNull('descricao')
+            //         ->orWhere('descricao', 'not like', '%zenilton%');
+            // });
     }
 
     /**
-     * Escopo para filtrar apenas vendas de produtos.
+     * Retorna somente as vendas de produtos.
      */
     public function scopeApenasVendasProdutos($query)
     {

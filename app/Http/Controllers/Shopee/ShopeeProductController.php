@@ -20,17 +20,23 @@ class ShopeeProductController extends Controller
     /**
      * Tela de listagem (consulta o banco)
      */
-    public function listarProdutosComDetalhes()
-    {
-        $produtos = Product::orderBy('nome')
-            ->paginate(20);
+   public function listarProdutosComDetalhes()
+{
+    $produtos = Product::with('variacoes')
+        ->where('marketplace', 'shopee')
+        ->orderBy('nome')
+        ->paginate(20);
 
-        return view(
-            'shopee.produtos.listaProdutos',
-            compact('produtos')
-        );
-    }
+    $marketplace = 'shopee';
 
+    return view(
+        'shopee.produtos.listaProdutos',
+        compact(
+            'produtos',
+            'marketplace'
+        )
+    );
+}
     /**
      * Lista produtos da Shopee
      */
@@ -156,74 +162,133 @@ class ShopeeProductController extends Controller
     /**
      * Salva no banco
      */
-    private function salvarProduto(array $produto)
-    {
-        echo('<pre>');
-        print_r($produto);
-        echo('</pre>'); die();
-        $connection = ShopeeConnection::first();
+    /**
+ * Salva um produto da Shopee no banco.
+ */
+private function salvarProduto(array $produto)
+{
+    $connection = ShopeeConnection::first();
 
-        $product = Product::updateOrCreate(
-
-            [
-                'shopee_item_id' => $produto['item_id']
-            ],
-
-            [
-                'shop_id' => $connection->shop_id,
-
-                'nome' => $produto['nome'],
-
-                'sku' => $produto['sku'],
-
-                'marca' => $produto['marca'],
-
-                'categoria_id' => $produto['categoria'],
-
-                'imagem' => $produto['imagem'],
-
-                'status' => $produto['status'],
-
-                'possui_variacao' => $produto['possui_variacao'],
-
-                'estoque_total' => $produto['estoque_total'],
-
-                'peso' => $produto['peso'],
-
-                'comprimento' => $produto['comprimento'],
-
-                'largura' => $produto['largura'],
-
-                'altura' => $produto['altura'],
-
-                'preco_venda' => $produto['preco_venda'],
-            ]
+    if (!$connection) {
+        throw new RuntimeException(
+            'Nenhuma conexão ativa com a Shopee encontrada.'
         );
-
-        $product->variacoes()->delete();
-        echo('<pre>');
-        print_r($produto);
-        echo('</pre>'); die();
-
-        foreach ($produto['variacoes'] as $variacao) {
-
-            ProductVariation::create([
-
-                'product_id' => $product->id,
-
-                'shopee_model_id' => $variacao['model_id'],
-
-                'nome' => $variacao['nome'],
-
-                'sku' => $variacao['sku'],
-
-                'preco' => $variacao['preco'],
-                'custo' => $variacao['custo'],
-
-                'estoque' => $variacao['estoque'],
-            ]);
-        }
     }
+
+    $product = Product::updateOrCreate(
+
+        [
+            'shopee_item_id' => $produto['item_id'],
+        ],
+
+        [
+            /*
+             * Identifica que este produto pertence à Shopee.
+             */
+            'marketplace' => 'shopee',
+
+            /*
+             * Conta / loja Shopee.
+             */
+            'shop_id' => $connection->shop_id,
+
+            /*
+             * Dados principais.
+             */
+            'nome' => $produto['nome'],
+
+            'sku' => $produto['sku'],
+
+            'marca' => $produto['marca'],
+
+            'categoria_id' => $produto['categoria'],
+
+            'imagem' => $produto['imagem'],
+
+            'status' => $produto['status'],
+
+            /*
+             * Variações.
+             */
+            'possui_variacao' => $produto['possui_variacao'],
+
+            /*
+             * Estoque.
+             */
+            'estoque_total' => $produto['estoque_total'],
+
+            /*
+             * Dimensões.
+             */
+            'peso' => $produto['peso'],
+
+            'comprimento' => $produto['comprimento'],
+
+            'largura' => $produto['largura'],
+
+            'altura' => $produto['altura'],
+
+            /*
+             * Preço.
+             */
+            'preco_venda' => $produto['preco_venda'],
+        ]
+    );
+
+
+    /*
+     |--------------------------------------------------------------------------
+     | Variações
+     |--------------------------------------------------------------------------
+     |
+     | A sincronização da Shopee recria as variações para garantir
+     | que alterações de SKU, preço e estoque sejam atualizadas.
+     |
+     */
+
+    $product->variacoes()->delete();
+
+
+    foreach ($produto['variacoes'] ?? [] as $variacao) {
+
+        ProductVariation::create([
+
+            /*
+             * Produto principal.
+             */
+            'product_id' => $product->id,
+
+            /*
+             * ID da variação na Shopee.
+             */
+            'shopee_model_id' => $variacao['model_id'],
+
+            /*
+             * Mercado Livre não utiliza este campo.
+             */
+            'mercadolivre_variation_id' => null,
+
+            /*
+             * Dados da variação.
+             */
+            'nome' => $variacao['nome'],
+
+            'sku' => $variacao['sku'],
+
+            'preco' => $variacao['preco'],
+
+            'estoque' => $variacao['estoque'],
+
+            /*
+             * Custo é interno do sistema.
+             */
+            'custo' => $variacao['custo'] ?? 0,
+        ]);
+    }
+
+
+    return $product;
+}
 
     /**
      * Sincroniza com a Shopee
