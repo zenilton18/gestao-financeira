@@ -1366,25 +1366,23 @@
 </nav>
 
 <script>
-    const rotulosGrafico = @json($rotulosGrafico);
-    const entradasGrafico = @json($entradasGrafico);
-    const saidasGrafico = @json($saidasGrafico);
+    const labelsGrafico = @json($labelsGrafico ?? []);
+    const entradasGrafico = @json($entradasGrafico ?? []);
+    const saidasGrafico = @json($saidasGrafico ?? []);
 
     const elementoGrafico = document.getElementById('graficoFinanceiro');
 
-    if (elementoGrafico) {
+    if (elementoGrafico && typeof Chart !== 'undefined') {
         new Chart(elementoGrafico, {
             type: 'line',
-
             data: {
-                labels: rotulosGrafico,
-
+                labels: labelsGrafico,
                 datasets: [
                     {
                         label: 'Entradas',
                         data: entradasGrafico,
                         borderWidth: 2,
-                        tension: .4,
+                        tension: 0.4,
                         fill: false,
                         pointRadius: 2,
                         pointHoverRadius: 5
@@ -1393,14 +1391,13 @@
                         label: 'Saídas',
                         data: saidasGrafico,
                         borderWidth: 2,
-                        tension: .4,
+                        tension: 0.4,
                         fill: false,
                         pointRadius: 2,
                         pointHoverRadius: 5
                     }
                 ]
             },
-
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -1449,7 +1446,6 @@
                                 size: 8,
                                 family: 'Inter'
                             },
-
                             maxRotation: 0,
                             autoSkip: true,
                             maxTicksLimit: 8

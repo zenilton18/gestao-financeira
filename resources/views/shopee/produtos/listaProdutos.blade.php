@@ -194,6 +194,9 @@
                     <th>
                         Marca
                     </th>
+                    <th>
+                        Preço de Custo
+                    </th>
 
                     <th>
                         Preço
@@ -219,6 +222,8 @@
                 <tbody>
 
                 @forelse($produtos as $produto)
+
+                
 
                     <tr>
 
@@ -298,6 +303,27 @@
                             {{ $produto->marca ?: '-' }}
 
                         </td>
+                        {{-- PREÇO dusot --}}
+                        <td>
+
+                            @if($produto->preco_custo !== null)
+
+                                R$
+                                {{ number_format(
+                                    $produto->preco_custo,
+                                    2,
+                                    ',',
+                                    '.'
+                                ) }}
+
+                            @else
+
+                                -
+
+                            @endif
+
+                        </td>
+                        
 
 
                         {{-- PREÇO --}}

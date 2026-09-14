@@ -52,9 +52,16 @@
         {{-- FILTRO PERÍODO --}}
         {{-- ===================================================== --}}
 
-        <form action="{{ route('shopee.dashboard') }}"
+        <form action="{{ route('pedidosgeral') }}"
               method="GET"
               class="d-flex gap-2 align-items-center">
+
+            <select name="marketplace" class="form-select">
+                <option value="" {{ request('marketplace') == '' ? 'selected' : '' }}>Todos</option>
+                <option value="shopee" {{ request('marketplace') == 'shopee' ? 'selected' : '' }}>Shopee</option>
+                <option value="mercadolivre" {{ request('marketplace') == 'mercadolivre' ? 'selected' : '' }}>Mercado Livre</option>
+                <option value="tiktok" {{ request('marketplace') == 'tiktok' ? 'selected' : '' }}>Tik Tok</option>
+            </select>
 
             <select name="periodo"
                     id="periodo"
@@ -63,31 +70,6 @@
                 <option value="today"
                     {{ request('periodo', 'today') == 'today' ? 'selected' : '' }}>
                     Hoje
-                </option>
-
-                <option value="yesterday"
-                    {{ request('periodo') == 'yesterday' ? 'selected' : '' }}>
-                    Ontem
-                </option>
-
-                <option value="week"
-                    {{ request('periodo') == 'week' ? 'selected' : '' }}>
-                    Esta semana
-                </option>
-
-                <option value="30"
-                    {{ request('periodo') == '30' ? 'selected' : '' }}>
-                    Últimos 30 dias
-                </option>
-
-                <option value="month"
-                    {{ request('periodo') == 'month' ? 'selected' : '' }}>
-                    Este mês
-                </option>
-
-                <option value="last_month"
-                    {{ request('periodo') == 'last_month' ? 'selected' : '' }}>
-                    Mês anterior
                 </option>
 
                 <option value="custom"

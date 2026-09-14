@@ -59,6 +59,7 @@ class DashboardController extends Controller
             ->where('tipo', 'pagar')
             ->where('status', 'pago')
             ->sum('valor');
+            
 
         $saldoAtual = $totalRecebidoAcumulado - $totalPagoAcumulado;
 
@@ -71,23 +72,23 @@ class DashboardController extends Controller
         $totalRecebidoMensal = Conta::apenasFinanceiro()
             ->where('tipo', 'receber')
             ->where('status', 'pago')
-            ->whereMonth('data_vencimento', $mesAtual)
-            ->whereYear('data_vencimento', $anoAtual)
+            ->whereMonth('data_pagamento', $mesAtual)
+            ->whereYear('data_pagamento', $anoAtual)
             ->sum('valor');
 
         $totalPagoMensal = Conta::apenasFinanceiro()
             ->where('tipo', 'pagar')
             ->where('status', 'pago')
-            ->whereMonth('data_vencimento', $mesAtual)
-            ->whereYear('data_vencimento', $anoAtual)
+            ->whereMonth('data_pagamento', $mesAtual)
+            ->whereYear('data_pagamento', $anoAtual)
             ->sum('valor');
 
         $resultadoMensal = $totalRecebidoMensal - $totalPagoMensal;
 
         $totalPendenteMensal = Conta::apenasFinanceiro()
             ->where('status', 'pendente')
-            ->whereMonth('data_vencimento', $mesAtual)
-            ->whereYear('data_vencimento', $anoAtual)
+            ->whereMonth('data_pagamento', $mesAtual)
+            ->whereYear('data_pagamento', $anoAtual)
             ->sum('valor');
 
         /*
@@ -99,13 +100,13 @@ class DashboardController extends Controller
         $entradasHoje = Conta::apenasFinanceiro()
             ->where('tipo', 'receber')
             ->where('status', 'pago')
-            ->whereDate('data_vencimento', $hoje)
+            ->whereDate('data_pagamento', $hoje)
             ->sum('valor');
 
         $saidasHoje = Conta::apenasFinanceiro()
             ->where('tipo', 'pagar')
             ->where('status', 'pago')
-            ->whereDate('data_vencimento', $hoje)
+            ->whereDate('data_pagamento', $hoje)
             ->sum('valor');
 
         /*
@@ -119,8 +120,8 @@ class DashboardController extends Controller
         $vendasProdutosMes = Conta::apenasVendasProdutos()
             ->with('produto')
             ->where('status', 'pago')
-            ->whereMonth('data_vencimento', $mesAtual)
-            ->whereYear('data_vencimento', $anoAtual)
+            ->whereMonth('data_pagamento', $mesAtual)
+            ->whereYear('data_pagamento', $anoAtual)
             ->get();
 
         $faturamentoProdutos = $vendasProdutosMes->sum('valor');
@@ -149,7 +150,7 @@ class DashboardController extends Controller
         $vendasProdutosHoje = Conta::apenasVendasProdutos()
             ->with('produto')
             ->where('status', 'pago')
-            ->whereDate('data_vencimento', $hoje)
+            ->whereDate('data_pagamento', $hoje)
             ->get();
 
         $faturamentoProdutosHoje = $vendasProdutosHoje->sum('valor');
@@ -259,7 +260,7 @@ class DashboardController extends Controller
 
         $movimentacoesGrafico = Conta::apenasFinanceiro()
             ->where('status', 'pago')
-            ->whereBetween('data_vencimento', [
+            ->whereBetween('data_pagamento', [
                 $inicio->toDateString(),
                 $fim->toDateString(),
             ])
@@ -272,7 +273,7 @@ class DashboardController extends Controller
             $entrada = $movimentacoesGrafico
                 ->where('tipo', 'receber')
                 ->filter(function ($item) use ($dataString) {
-                    return Carbon::parse($item->data_vencimento)
+                    return Carbon::parse($item->data_pagamento)
                         ->format('Y-m-d') === $dataString;
                 })
                 ->sum('valor');
@@ -280,7 +281,7 @@ class DashboardController extends Controller
             $saida = $movimentacoesGrafico
                 ->where('tipo', 'pagar')
                 ->filter(function ($item) use ($dataString) {
-                    return Carbon::parse($item->data_vencimento)
+                    return Carbon::parse($item->data_pagamento)
                         ->format('Y-m-d') === $dataString;
                 })
                 ->sum('valor');
@@ -320,7 +321,7 @@ class DashboardController extends Controller
         $entradasDataSelecionada = Conta::apenasFinanceiro()
             ->where('tipo', 'receber')
             ->where('status', 'pago')
-            ->whereBetween('data_vencimento', [
+            ->whereBetween('data_pagamento', [
                 $inicioSelecionado->toDateString(),
                 $fimSelecionado->toDateString(),
             ])
@@ -329,7 +330,7 @@ class DashboardController extends Controller
         $saidasDataSelecionada = Conta::apenasFinanceiro()
             ->where('tipo', 'pagar')
             ->where('status', 'pago')
-            ->whereBetween('data_vencimento', [
+            ->whereBetween('data_pagamento', [
                 $inicioSelecionado->toDateString(),
                 $fimSelecionado->toDateString(),
             ])
@@ -345,11 +346,11 @@ class DashboardController extends Controller
 
         $lancamentosDataSelecionada = Conta::apenasFinanceiro()
             ->with('produto')
-            ->whereBetween('data_vencimento', [
+            ->whereBetween('data_pagamento', [
                 $inicioSelecionado->toDateString(),
                 $fimSelecionado->toDateString(),
             ])
-            ->orderBy('data_vencimento')
+            ->orderBy('data_pagamento')
             ->orderBy('created_at')
             ->get();
 
@@ -369,8 +370,8 @@ class DashboardController extends Controller
                     ->apenasFinanceiro()
                     ->where('tipo', 'receber')
                     ->where('status', 'pago')
-                    ->whereMonth('data_vencimento', $mesAtual)
-                    ->whereYear('data_vencimento', $anoAtual);
+                    ->whereMonth('data_pagamento', $mesAtual)
+                    ->whereYear('data_pagamento', $anoAtual);
 
                 break;
 
@@ -380,8 +381,8 @@ class DashboardController extends Controller
                     ->apenasFinanceiro()
                     ->where('tipo', 'pagar')
                     ->where('status', 'pago')
-                    ->whereMonth('data_vencimento', $mesAtual)
-                    ->whereYear('data_vencimento', $anoAtual);
+                    ->whereMonth('data_pagamento', $mesAtual)
+                    ->whereYear('data_pagamento', $anoAtual);
 
                 break;
 
@@ -390,8 +391,8 @@ class DashboardController extends Controller
                 $queryLancamentos
                     ->apenasFinanceiro()
                     ->where('status', 'pendente')
-                    ->whereMonth('data_vencimento', $mesAtual)
-                    ->whereYear('data_vencimento', $anoAtual);
+                    ->whereMonth('data_pagamento', $mesAtual)
+                    ->whereYear('data_pagamento', $anoAtual);
 
                 break;
 
@@ -400,8 +401,8 @@ class DashboardController extends Controller
                 $queryLancamentos
                     ->apenasVendasProdutos()
                     ->where('status', 'pago')
-                    ->whereMonth('data_vencimento', $mesAtual)
-                    ->whereYear('data_vencimento', $anoAtual);
+                    ->whereMonth('data_pagamento', $mesAtual)
+                    ->whereYear('data_pagamento', $anoAtual);
 
                 break;
 
@@ -410,7 +411,7 @@ class DashboardController extends Controller
                 $queryLancamentos
                     ->apenasVendasProdutos()
                     ->where('status', 'pago')
-                    ->whereDate('data_vencimento', $hoje);
+                    ->whereDate('data_pagamento', $hoje);
 
                 break;
 
@@ -437,7 +438,7 @@ class DashboardController extends Controller
 
             $ultimosLancamentos = $queryLancamentos
                 ->with('produto')
-                ->orderBy('data_vencimento', 'desc')
+                ->orderBy('data_pagamento', 'desc')
                 ->orderBy('created_at', 'desc')
                 ->take(50)
                 ->get();

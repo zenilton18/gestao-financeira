@@ -6,10 +6,11 @@ use App\Models\MercadoLivreConnection;
 use App\Models\Pedido;
 use App\Models\Product;
 use App\Models\ProductVariation;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+
 
 class MercadoLivreOrderService
 {
@@ -18,29 +19,15 @@ class MercadoLivreOrderService
     ) {
     }
 
-    public function getOrderFinanceiro(
+    /**
+     * Importa todos os pedidos do Mercado Livre.
+     */
+    public function importarTodos(
         MercadoLivreConnection $connection,
-        string $orderId
+        int $limit = 50
     ): array {
-        $order = $this->api->get(
-            $connection,
-            "/orders/{$orderId}"
-        );
-
-        return $this->montarFinanceiro(
-            $connection,
-            $order
-        );
-    }
-
-    public function importarTodosPedidos(
-        MercadoLivreConnection $connection
-    ): array {
-        set_time_limit(0);
-
         $resultado = [
-            'success' => true,
-            'total_encontrados' => 0,
+            'encontrados' => 0,
             'processados' => 0,
             'criados' => 0,
             'atualizados' => 0,
@@ -48,79 +35,43 @@ class MercadoLivreOrderService
             'detalhes_erros' => [],
         ];
 
-        $usuario = $this->getUsuario($connection);
-
-        $sellerId = (string) data_get(
-            $usuario,
-            'id'
-        );
-
-        if (!$sellerId) {
-            throw new RuntimeException(
-                'Não foi possível identificar o vendedor pelo token do Mercado Livre.'
-            );
-        }
-
-        if (
-            (string) $connection->mercadolivre_user_id
-            !== $sellerId
-        ) {
-            Log::warning(
-                '[Mercado Livre] Atualizando seller_id da conexão.',
-                [
-                    'connection_id' => $connection->id,
-                    'antigo' => $connection->mercadolivre_user_id,
-                    'novo' => $sellerId,
-                ]
-            );
-
-            $connection->mercadolivre_user_id = $sellerId;
-            $connection->save();
-        }
+        $userId = $connection->mercadolivre_user_id;
 
         $offset = 0;
-        $limit = 50;
 
-        while (true) {
-            $pagina = $this->buscarPedidos(
+        do {
+            $pedidos = $this->getPedidos(
                 $connection,
-                $sellerId,
-                $offset,
-                $limit
+                $userId,
+                $limit,
+                $offset
             );
 
-            $pedidos = $pagina['results'] ?? [];
+            $orders = $pedidos['results'] ?? [];
 
-            if (empty($pedidos)) {
+            if (empty($orders)) {
                 break;
             }
 
-            $resultado['total_encontrados'] += count($pedidos);
+            $resultado['encontrados'] += count($orders);
 
-            foreach ($pedidos as $order) {
-                $orderId = (string) data_get(
-                    $order,
-                    'id'
-                );
+            foreach ($orders as $order) {
+                $orderId = is_array($order)
+                    ? ($order['id'] ?? null)
+                    : $order;
 
                 if (!$orderId) {
                     continue;
                 }
 
                 try {
-                    $existia = Pedido::where(
-                        'origem',
-                        'mercadolivre'
-                    )
-                        ->where(
-                            'pedido_externo',
-                            $orderId
-                        )
+                    $existia = Pedido::where('origem', 'mercadolivre')
+                        ->where('pedido_externo', (string) $orderId)
                         ->exists();
 
-                    $this->salvarPedidoComDados(
+                    $this->salvarPedido(
                         $connection,
-                        $order
+                        (string) $orderId
                     );
 
                     $resultado['processados']++;
@@ -131,12 +82,11 @@ class MercadoLivreOrderService
                         $resultado['criados']++;
                     }
 
-                    Log::info(
-                        '[Mercado Livre] Pedido importado.',
-                        [
-                            'order_id' => $orderId,
-                        ]
-                    );
+                    /*
+                     * Pequena pausa para reduzir o risco de HTTP 429.
+                     */
+                    usleep(300000);
+
                 } catch (\Throwable $e) {
                     $resultado['erros']++;
 
@@ -150,85 +100,224 @@ class MercadoLivreOrderService
                         [
                             'order_id' => $orderId,
                             'erro' => $e->getMessage(),
-                            'arquivo' => $e->getFile(),
-                            'linha' => $e->getLine(),
                         ]
                     );
                 }
             }
 
-            $total = (int) data_get(
-                $pagina,
-                'paging.total',
-                0
-            );
+            $offset += $limit;
 
-            $offset += count($pedidos);
+            /*
+             * Pausa entre páginas.
+             */
+            sleep(1);
 
-            if (
-                $offset >= $total
-                || count($pedidos) < $limit
-            ) {
-                break;
-            }
-
-            usleep(150000);
-        }
+        } while (count($orders) >= $limit);
 
         return $resultado;
     }
 
-    protected function buscarPedidos(
+    /**
+     * Busca pedidos do Mercado Livre.
+     */
+    protected function getPedidos(
         MercadoLivreConnection $connection,
-        string $sellerId,
-        int $offset,
-        int $limit
+        string $userId,
+        int $limit,
+        int $offset
     ): array {
         return $this->api->get(
             $connection,
-            '/orders/search',
+            "/orders/search?seller={$userId}",
             [
-                'seller' => $sellerId,
-                'sort' => 'date_desc',
-                'offset' => $offset,
                 'limit' => $limit,
+                'offset' => $offset,
+                'sort' => 'date_desc',
             ]
         );
     }
 
-    public function salvarPedido(
+    /**
+     * Consulta os dados financeiros completos de um pedido.
+     */
+    public function getOrderFinanceiro(
         MercadoLivreConnection $connection,
         string $orderId
-    ): Pedido {
+    ): array {
         $order = $this->api->get(
             $connection,
             "/orders/{$orderId}"
         );
 
-        return $this->salvarPedidoComDados(
+        $discounts = $this->getDiscounts(
+            $connection,
+            $orderId
+        );
+
+        $paymentId = data_get(
+            $order,
+            'payments.0.id'
+        );
+
+        $billing = $this->getBilling(
             $connection,
             $order
         );
+
+        $paymentCharges = $this->getPaymentCharges(
+            $connection,
+            $paymentId
+        );
+
+        $shippingId = data_get(
+            $order,
+            'shipping.id'
+        );
+
+        $shipment = $this->getShipment(
+            $connection,
+            $shippingId
+        );
+
+        $shippingCosts = $this->getShippingCosts(
+            $connection,
+            $shippingId
+        );
+
+        $valorVenda = (float) (
+            $order['total_amount'] ?? 0
+        );
+
+        $comissao = $this->getComissao(
+            $billing
+        );
+
+        $cobrancasBilling = 0;
+        $detalhesBilling = [];
+
+        foreach ($billing['results'] ?? [] as $billingItem) {
+            $chargeInfo = data_get(
+                $billingItem,
+                'charge_info'
+            );
+
+            if (!$chargeInfo) {
+                continue;
+            }
+
+            $valor = (float) (
+                $chargeInfo['detail_amount'] ?? 0
+            );
+
+            $tipo = $chargeInfo['detail_type'] ?? null;
+
+            if ($tipo === 'CHARGE') {
+                $cobrancasBilling += $valor;
+            }
+
+            $detalhesBilling[] = [
+                'detail_id' => $chargeInfo['detail_id'] ?? null,
+                'descricao' => $chargeInfo['transaction_detail'] ?? null,
+                'valor' => round($valor, 2),
+                'tipo' => $tipo,
+                'subtipo' => $chargeInfo['detail_sub_type'] ?? null,
+                'debitado_da_operacao' =>
+                    $chargeInfo['debited_from_operation'] ?? null,
+            ];
+        }
+
+        $freteVendedor = $this->getSellerShippingCost(
+            $shippingCosts,
+            $connection
+        );
+
+        $freteShipment = $this->findShippingCost(
+            $shipment
+        );
+
+        $freteFinal = $freteVendedor > 0
+            ? $freteVendedor
+            : $freteShipment;
+
+        $descontoTotal = $this->getDiscountTotal(
+            $discounts
+        );
+
+        $valorLiquido = $valorVenda
+            - $comissao
+            - $freteFinal
+            - $descontoTotal;
+
+        $paymentInfo = data_get(
+            $billing,
+            'results.0.payment_info.0',
+            []
+        );
+
+        return [
+            'order' => $order,
+            'discounts' => $discounts,
+            'billing' => $billing,
+            'payment_charges' => $paymentCharges,
+            'shipment' => $shipment,
+            'shipping_costs' => $shippingCosts,
+
+            'financeiro' => [
+                'pedido' => $order['id'] ?? null,
+                'payment_id' => $paymentId,
+                'shipping_id' => $shippingId,
+                'pack_id' => $order['pack_id'] ?? null,
+
+                'valor_venda' => round($valorVenda, 2),
+                'comissao' => round($comissao, 2),
+                'frete_vendedor' => round($freteFinal, 2),
+                'descontos' => round($descontoTotal, 2),
+                'cobrancas_billing' => round($cobrancasBilling, 2),
+
+                'valor_liquido_estimado' =>
+                    round($valorLiquido, 2),
+
+                'money_release_status' =>
+                    $paymentInfo['money_release_status'] ?? null,
+
+                'money_release_date' =>
+                    $paymentInfo['money_release_date'] ?? null,
+
+                'money_release_days' =>
+                    $paymentInfo['money_release_days'] ?? null,
+
+                'status' =>
+                    $order['status'] ?? null,
+
+                'currency_id' =>
+                    $order['currency_id'] ?? 'BRL',
+
+                'detalhes_billing' =>
+                    $detalhesBilling,
+            ],
+        ];
     }
 
-    protected function salvarPedidoComDados(
+    /**
+     * Salva ou atualiza um pedido.
+     */
+    public function salvarPedido(
         MercadoLivreConnection $connection,
-        array $order
+        string $orderId
     ): Pedido {
-        $dados = $this->montarFinanceiro(
+        $dados = $this->getOrderFinanceiro(
             $connection,
-            $order
+            $orderId
         );
 
+        $order = $dados['order'];
         $financeiro = $dados['financeiro'];
         $shipment = $dados['shipment'];
-        $discounts = $dados['discounts'];
 
         return DB::transaction(function () use (
             $order,
             $financeiro,
-            $shipment,
-            $discounts
+            $shipment
         ) {
             $pedido = Pedido::where(
                 'origem',
@@ -248,30 +337,25 @@ class MercadoLivreOrderService
                     (string) $order['id'];
             }
 
-            $valorProdutos =
-                $this->getOrderProductsValue(
-                    $order
-                );
+            $valorProdutos = $this->getOrderProductsValue(
+                $order
+            );
 
-            $valorFrete =
-                (float) (
-                    $financeiro['frete_vendedor'] ?? 0
-                );
+            $valorFrete = (float) (
+                $financeiro['frete_vendedor'] ?? 0
+            );
 
-            $valorDesconto =
-                (float) (
-                    $financeiro['descontos'] ?? 0
-                );
+            $valorDesconto = (float) (
+                $financeiro['descontos'] ?? 0
+            );
 
-            $taxasMarketplace =
-                (float) (
-                    $financeiro['comissao'] ?? 0
-                );
+            $taxasMarketplace = (float) (
+                $financeiro['comissao'] ?? 0
+            );
 
-            $valorTotal =
-                (float) (
-                    $order['total_amount'] ?? 0
-                );
+            $valorTotal = (float) (
+                $order['total_amount'] ?? 0
+            );
 
             $pedido->status = 'importado';
 
@@ -291,49 +375,37 @@ class MercadoLivreOrderService
                 );
 
             $pedido->valor_produtos =
-                round($valorProdutos, 2);
+                $valorProdutos;
 
             $pedido->valor_frete =
-                round($valorFrete, 2);
+                $valorFrete;
 
             $pedido->valor_desconto =
-                round($valorDesconto, 2);
+                $valorDesconto;
 
             $pedido->valor_total =
-                round($valorTotal, 2);
+                $valorTotal;
 
             $pedido->taxas_marketplace =
-                round($taxasMarketplace, 2);
+                $taxasMarketplace;
 
             $pedido->valor_repasse =
-                round(
-                    (float) (
-                        $financeiro[
-                            'valor_liquido_estimado'
-                        ] ?? 0
-                    ),
-                    2
+                (float) (
+                    $financeiro['valor_liquido_estimado'] ?? 0
                 );
 
             $pedido->transportadora =
-                $this->getCarrier(
-                    $shipment
-                );
+                $this->getCarrier($shipment);
 
             $pedido->codigo_rastreio =
-                $this->getTrackingCode(
-                    $shipment
-                );
+                $this->getTrackingCode($shipment);
 
             $pedido->endereco_entrega =
-                $this->getShippingAddress(
-                    $shipment
-                );
+                $this->getShippingAddress($shipment);
 
             $pedido->dados_marketplace = [
                 'order' => $order,
                 'financeiro' => $financeiro,
-                'discounts' => $discounts,
                 'shipment' => $shipment,
                 'importado_em' =>
                     now()->toDateTimeString(),
@@ -350,19 +422,16 @@ class MercadoLivreOrderService
                 $order['order_items'] ?? []
                 as $item
             ) {
-                $quantidade =
-                    (int) (
-                        $item['quantity'] ?? 0
-                    );
+                $quantidade = (int) (
+                    $item['quantity'] ?? 0
+                );
 
-                $precoUnitario =
-                    (float) (
-                        $item['unit_price'] ?? 0
-                    );
+                $precoUnitario = (float) (
+                    $item['unit_price'] ?? 0
+                );
 
                 $valorTotalItem =
-                    $quantidade
-                    * $precoUnitario;
+                    $quantidade * $precoUnitario;
 
                 $marketplaceItemId =
                     data_get(
@@ -380,15 +449,14 @@ class MercadoLivreOrderService
                     data_get(
                         $item,
                         'item.seller_sku'
-                    )
-                    ?? data_get(
-                        $item,
-                        'item.seller_custom_field'
                     );
 
                 $produto = null;
                 $variacaoProduto = null;
 
+                /*
+                 * 1. Procura pela variação.
+                 */
                 if ($variationId) {
                     $variacaoProduto =
                         ProductVariation::where(
@@ -402,10 +470,10 @@ class MercadoLivreOrderService
                     }
                 }
 
-                if (
-                    !$produto
-                    && $marketplaceItemId
-                ) {
+                /*
+                 * 2. Procura pelo anúncio.
+                 */
+                if (!$produto && $marketplaceItemId) {
                     $produto =
                         Product::where(
                             'mercadolivre_item_id',
@@ -413,8 +481,8 @@ class MercadoLivreOrderService
                         )->first();
 
                     if (
-                        $produto
-                        && $variationId
+                        $produto &&
+                        $variationId
                     ) {
                         $variacaoProduto =
                             $produto->variacoes()
@@ -426,9 +494,12 @@ class MercadoLivreOrderService
                     }
                 }
 
+                /*
+                 * 3. Procura pelo SKU.
+                 */
                 if (
-                    !$produto
-                    && $skuMarketplace
+                    !$produto &&
+                    $skuMarketplace
                 ) {
                     $produto =
                         Product::where(
@@ -437,32 +508,36 @@ class MercadoLivreOrderService
                         )->first();
                 }
 
+                /*
+                 * Custo unitário.
+                 *
+                 * Variação tem prioridade sobre produto.
+                 */
                 $custoUnitario = 0;
 
                 if ($variacaoProduto) {
                     $custoUnitario =
                         (float) (
-                            $variacaoProduto->custo
-                            ?? 0
+                            $variacaoProduto->custo ?? 0
                         );
                 } elseif ($produto) {
                     $custoUnitario =
                         (float) (
-                            $produto->preco_custo
-                            ?? 0
+                            $produto->preco_custo ?? 0
                         );
                 }
 
                 $custoItem =
-                    $custoUnitario
-                    * $quantidade;
+                    $custoUnitario * $quantidade;
 
                 $lucroItem =
-                    $valorTotalItem
-                    - $custoItem;
+                    $valorTotalItem - $custoItem;
 
                 $custoTotal += $custoItem;
 
+                /*
+                 * Localiza o item existente.
+                 */
                 $pedidoItem =
                     $pedido->itens()
                         ->where(
@@ -502,24 +577,22 @@ class MercadoLivreOrderService
                     $skuMarketplace;
 
                 $pedidoItem->variacao =
-                    $this->getItemVariation(
-                        $item
-                    );
+                    $this->getItemVariation($item);
 
                 $pedidoItem->quantidade =
                     $quantidade;
 
                 $pedidoItem->preco_unitario =
-                    round($precoUnitario, 2);
+                    $precoUnitario;
 
                 $pedidoItem->valor_total =
-                    round($valorTotalItem, 2);
+                    $valorTotalItem;
 
                 $pedidoItem->custo =
-                    round($custoItem, 2);
+                    $custoItem;
 
                 $pedidoItem->lucro =
-                    round($lucroItem, 2);
+                    $lucroItem;
 
                 $pedidoItem->dados_marketplace =
                     $item;
@@ -532,10 +605,13 @@ class MercadoLivreOrderService
                         [
                             'pedido_id' =>
                                 $order['id'] ?? null,
-                            'item_id' =>
+
+                            'marketplace_item_id' =>
                                 $marketplaceItemId,
+
                             'variation_id' =>
                                 $variationId,
+
                             'sku' =>
                                 $skuMarketplace,
                         ]
@@ -543,12 +619,21 @@ class MercadoLivreOrderService
                 }
             }
 
+            /*
+             * Custo total.
+             */
             $pedido->custo_total =
-                round(
-                    $custoTotal,
-                    2
-                );
+                round($custoTotal, 2);
 
+            /*
+             * Lucro:
+             *
+             * Venda
+             * - Comissão
+             * - Frete
+             * - Desconto
+             * - Custo
+             */
             $lucroBruto =
                 $valorTotal
                 - $taxasMarketplace
@@ -557,27 +642,27 @@ class MercadoLivreOrderService
                 - $custoTotal;
 
             $pedido->lucro_bruto =
-                round(
-                    $lucroBruto,
-                    2
-                );
+                round($lucroBruto, 2);
+
+            /*
+             * Margem percentual.
+             */
+            $margemPercentual =
+                $valorTotal > 0
+                    ? ($lucroBruto / $valorTotal) * 100
+                    : 0;
 
             if (
-                Schema::hasColumn(
+                \Schema::hasColumn(
                     'pedidos',
                     'margem_percentual'
                 )
             ) {
                 $pedido->margem_percentual =
-                    $valorTotal > 0
-                        ? round(
-                            (
-                                $lucroBruto
-                                / $valorTotal
-                            ) * 100,
-                            2
-                        )
-                        : 0;
+                    round(
+                        $margemPercentual,
+                        2
+                    );
             }
 
             $pedido->save();
@@ -586,203 +671,110 @@ class MercadoLivreOrderService
         });
     }
 
-    protected function montarFinanceiro(
-        MercadoLivreConnection $connection,
-        array $order
-    ): array {
-        $orderId = (string) (
-            $order['id'] ?? ''
-        );
-
-        $discounts =
-            $this->getDiscounts(
-                $connection,
-                $orderId
-            );
-
-        $shippingId =
-            data_get(
-                $order,
-                'shipping.id'
-            );
-
-        $shipment = [];
-
-        if ($shippingId) {
-            $shipment =
-                $this->getShipment(
-                    $connection,
-                    $shippingId
-                );
-        } else {
-            $shipment =
-                $this->getShipmentFromOrder(
-                    $connection,
-                    $orderId
-                );
-
-            $shippingId =
-                data_get(
-                    $shipment,
-                    'id'
-                );
-        }
-
-        $shippingCosts =
-            $this->getShippingCosts(
-                $connection,
-                $shippingId
-            );
-
-        $valorVenda =
-            (float) (
-                $order['total_amount'] ?? 0
-            );
-
-        $comissao =
-            $this->getComissao(
-                $order
-            );
-
-        $freteVendedor =
-            $this->getSellerShippingCost(
-                $shippingCosts,
-                $connection
-            );
-
-        if (
-            $freteVendedor <= 0
-            && $shipment
-        ) {
-            $freteVendedor =
-                $this->findShippingCost(
-                    $shipment
-                );
-        }
-
-        $descontoTotal =
-            $this->getDiscountTotal(
-                $discounts
-            );
-
-        $valorLiquido =
-            $valorVenda
-            - $comissao
-            - $freteVendedor
-            - $descontoTotal;
-
-        $payment =
-            data_get(
-                $order,
-                'payments.0',
-                []
-            );
-
-        return [
-            'order' => $order,
-            'discounts' => $discounts,
-            'shipment' => $shipment,
-            'shipping_costs' => $shippingCosts,
-            'financeiro' => [
-                'pedido' =>
-                    $order['id'] ?? null,
-
-                'payment_id' =>
-                    $payment['id'] ?? null,
-
-                'shipping_id' =>
-                    $shippingId,
-
-                'pack_id' =>
-                    $order['pack_id'] ?? null,
-
-                'valor_venda' =>
-                    round(
-                        $valorVenda,
-                        2
-                    ),
-
-                'comissao' =>
-                    round(
-                        $comissao,
-                        2
-                    ),
-
-                'frete_vendedor' =>
-                    round(
-                        $freteVendedor,
-                        2
-                    ),
-
-                'descontos' =>
-                    round(
-                        $descontoTotal,
-                        2
-                    ),
-
-                'valor_liquido_estimado' =>
-                    round(
-                        $valorLiquido,
-                        2
-                    ),
-
-                'money_release_status' =>
-                    $payment[
-                        'money_release_status'
-                    ] ?? null,
-
-                'money_release_date' =>
-                    $payment[
-                        'money_release_date'
-                    ] ?? null,
-
-                'money_release_days' =>
-                    $payment[
-                        'money_release_days'
-                    ] ?? null,
-
-                'status' =>
-                    $order['status'] ?? null,
-
-                'currency_id' =>
-                    $order['currency_id'] ?? 'BRL',
-            ],
-        ];
-    }
-
+    /**
+     * Busca descontos.
+     */
     protected function getDiscounts(
         MercadoLivreConnection $connection,
         string $orderId
     ): array {
-        if (!$orderId) {
-            return [
-                'details' => []
-            ];
-        }
-
         try {
             return $this->api->get(
                 $connection,
                 "/orders/{$orderId}/discounts"
             );
         } catch (\Throwable $e) {
-            Log::warning(
-                '[Mercado Livre] Não foi possível consultar descontos.',
+            Log::info(
+                '[Mercado Livre] Descontos indisponíveis.',
                 [
                     'order_id' => $orderId,
-                    'erro' => $e->getMessage(),
+                    'message' => $e->getMessage(),
                 ]
             );
 
-            return [
-                'details' => []
-            ];
+            return ['details' => []];
         }
     }
 
+    /**
+     * Busca Billing dinamicamente pelo mês do pedido.
+     */
+    protected function getBilling(
+        MercadoLivreConnection $connection,
+        array $order
+    ): array {
+        try {
+            $data = data_get(
+                $order,
+                'date_created'
+            );
+
+            $periodo = $data
+                ? date('Y-m-01', strtotime($data))
+                : now()->startOfMonth()->format('Y-m-d');
+
+            return $this->api->get(
+                $connection,
+                "/billing/integration/periods/key/{$periodo}/group/ML/details",
+                [
+                    'document_type' => 'BILL',
+                    'order_ids' =>
+                        $order['id'] ?? null,
+                    'limit' => 100,
+                ]
+            );
+        } catch (\Throwable $e) {
+            Log::warning(
+                '[Mercado Livre] Erro no Billing.',
+                [
+                    'order_id' =>
+                        $order['id'] ?? null,
+
+                    'message' =>
+                        $e->getMessage(),
+                ]
+            );
+
+            return ['results' => []];
+        }
+    }
+
+    /**
+     * Busca cobranças do pagamento.
+     */
+    protected function getPaymentCharges(
+        MercadoLivreConnection $connection,
+        ?string $paymentId
+    ): array {
+        if (!$paymentId) {
+            return ['payment_details' => []];
+        }
+
+        try {
+            return $this->api->get(
+                $connection,
+                "/billing/integration/payment/{$paymentId}/charges",
+                ['limit' => 100]
+            );
+        } catch (\Throwable $e) {
+            Log::warning(
+                '[Mercado Livre] Erro nas cobranças.',
+                [
+                    'payment_id' => $paymentId,
+                    'message' => $e->getMessage(),
+                ]
+            );
+
+            return ['payment_details' => []];
+        }
+    }
+
+    /**
+     * Busca Shipment.
+     */
     protected function getShipment(
         MercadoLivreConnection $connection,
-        $shippingId
+        ?string $shippingId
     ): array {
         if (!$shippingId) {
             return [];
@@ -791,22 +783,14 @@ class MercadoLivreOrderService
         try {
             return $this->api->get(
                 $connection,
-                "/shipments/{$shippingId}",
-                [
-                    'views' =>
-                        'origin,destination'
-                ],
-                [
-                    'x-format-new' =>
-                        'true',
-                ]
+                "/shipments/{$shippingId}"
             );
         } catch (\Throwable $e) {
             Log::warning(
-                '[Mercado Livre] Erro ao consultar shipment.',
+                '[Mercado Livre] Erro no Shipment.',
                 [
                     'shipping_id' => $shippingId,
-                    'erro' => $e->getMessage(),
+                    'message' => $e->getMessage(),
                 ]
             );
 
@@ -814,70 +798,12 @@ class MercadoLivreOrderService
         }
     }
 
-    protected function getShipmentFromOrder(
-        MercadoLivreConnection $connection,
-        string $orderId
-    ): array {
-        if (!$orderId) {
-            return [];
-        }
-
-        try {
-            $response = $this->api->get(
-                $connection,
-                "/orders/{$orderId}/shipments",
-                [],
-                [
-                    'X-New-Domain' =>
-                        'true',
-                ]
-            );
-
-            if (
-                isset($response[0])
-                && is_array($response[0])
-            ) {
-                foreach ($response as $shipment) {
-                    if (
-                        ($shipment['type'] ?? null)
-                        === 'forward'
-                    ) {
-                        return $this->getShipment(
-                            $connection,
-                            $shipment['id'] ?? null
-                        );
-                    }
-                }
-
-                return [];
-            }
-
-            if (
-                isset($response['id'])
-            ) {
-                return $this->getShipment(
-                    $connection,
-                    $response['id']
-                );
-            }
-
-            return [];
-        } catch (\Throwable $e) {
-            Log::warning(
-                '[Mercado Livre] Não foi possível localizar shipment pelo pedido.',
-                [
-                    'order_id' => $orderId,
-                    'erro' => $e->getMessage(),
-                ]
-            );
-
-            return [];
-        }
-    }
-
+    /**
+     * Busca custos do Shipment.
+     */
     protected function getShippingCosts(
         MercadoLivreConnection $connection,
-        $shippingId
+        ?string $shippingId
     ): array {
         if (!$shippingId) {
             return [];
@@ -886,19 +812,14 @@ class MercadoLivreOrderService
         try {
             return $this->api->get(
                 $connection,
-                "/shipments/{$shippingId}/costs",
-                [],
-                [
-                    'x-format-new' =>
-                        'true',
-                ]
+                "/shipments/{$shippingId}/costs"
             );
         } catch (\Throwable $e) {
             Log::warning(
-                '[Mercado Livre] Erro ao consultar custo do shipment.',
+                '[Mercado Livre] Erro nos custos do envio.',
                 [
                     'shipping_id' => $shippingId,
-                    'erro' => $e->getMessage(),
+                    'message' => $e->getMessage(),
                 ]
             );
 
@@ -906,64 +827,32 @@ class MercadoLivreOrderService
         }
     }
 
+    /**
+     * Obtém comissão.
+     */
     protected function getComissao(
-        array $order
+        array $billing
     ): float {
-        $marketplaceFee = 0;
-
         foreach (
-            $order['payments'] ?? []
-            as $payment
+            $billing['results'] ?? []
+            as $billingItem
         ) {
-            if (
-                isset(
-                    $payment['marketplace_fee']
-                )
-                && is_numeric(
-                    $payment['marketplace_fee']
-                )
-            ) {
-                $marketplaceFee +=
-                    (float) $payment[
-                        'marketplace_fee'
-                    ];
+            $saleFee = data_get(
+                $billingItem,
+                'sales_info.0.sale_fee.net'
+            );
+
+            if ($saleFee !== null) {
+                return (float) $saleFee;
             }
         }
 
-        if ($marketplaceFee > 0) {
-            return round(
-                $marketplaceFee,
-                2
-            );
-        }
-
-        $total = 0;
-
-        foreach (
-            $order['order_items'] ?? []
-            as $item
-        ) {
-            $saleFee =
-                (float) (
-                    $item['sale_fee'] ?? 0
-                );
-
-            $quantity =
-                (int) (
-                    $item['quantity'] ?? 0
-                );
-
-            $total +=
-                $saleFee
-                * $quantity;
-        }
-
-        return round(
-            $total,
-            2
-        );
+        return 0;
     }
 
+    /**
+     * Soma descontos.
+     */
     protected function getDiscountTotal(
         array $discounts
     ): float {
@@ -977,37 +866,18 @@ class MercadoLivreOrderService
                 $detail['items'] ?? []
                 as $item
             ) {
-                $seller =
-                    data_get(
-                        $item,
-                        'amounts.seller'
-                    );
-
-                if (
-                    $seller !== null
-                    && is_numeric($seller)
-                ) {
-                    $total +=
-                        (float) $seller;
-                } else {
-                    $total +=
-                        (float) (
-                            data_get(
-                                $item,
-                                'amounts.total',
-                                0
-                            )
-                        );
-                }
+                $total += (float) (
+                    $item['discount_amount'] ?? 0
+                );
             }
         }
 
-        return round(
-            $total,
-            2
-        );
+        return round($total, 2);
     }
 
+    /**
+     * Custo de envio pago pelo vendedor.
+     */
     protected function getSellerShippingCost(
         array $shippingCosts,
         MercadoLivreConnection $connection
@@ -1021,47 +891,44 @@ class MercadoLivreOrderService
             if (
                 (string) (
                     $sender['user_id'] ?? ''
-                )
-                ===
+                ) ===
                 (string) (
                     $connection->mercadolivre_user_id
                 )
             ) {
-                $total +=
-                    (float) (
-                        $sender['cost'] ?? 0
-                    );
+                $total += (float) (
+                    $sender['cost'] ?? 0
+                );
             }
         }
 
-        return round(
-            $total,
-            2
-        );
+        return round($total, 2);
     }
 
+    /**
+     * Localiza custo no Shipment.
+     */
     protected function findShippingCost(
         array $shipment
     ): float {
         $paths = [
-            'order_cost',
-            'shipping_option.cost',
-            'shipping_option.list_cost',
-            'lead_time.cost',
             'cost',
             'shipping_cost',
+            'lead_time.cost',
+            'lead_time.list_cost',
+            'shipping_option.cost',
+            'shipping_option.list_cost',
         ];
 
         foreach ($paths as $path) {
-            $value =
-                data_get(
-                    $shipment,
-                    $path
-                );
+            $value = data_get(
+                $shipment,
+                $path
+            );
 
             if (
-                is_numeric($value)
-                && (float) $value > 0
+                is_numeric($value) &&
+                (float) $value > 0
             ) {
                 return (float) $value;
             }
@@ -1070,6 +937,9 @@ class MercadoLivreOrderService
         return 0;
     }
 
+    /**
+     * Valor dos produtos.
+     */
     protected function getOrderProductsValue(
         array $order
     ): float {
@@ -1082,19 +952,18 @@ class MercadoLivreOrderService
             $total +=
                 (float) (
                     $item['unit_price'] ?? 0
-                )
-                *
+                ) *
                 (int) (
                     $item['quantity'] ?? 0
                 );
         }
 
-        return round(
-            $total,
-            2
-        );
+        return round($total, 2);
     }
 
+    /**
+     * Transportadora.
+     */
     protected function getCarrier(
         array $shipment
     ): ?string {
@@ -1102,16 +971,19 @@ class MercadoLivreOrderService
             $shipment,
             'tracking_method'
         )
-            ?? data_get(
-                $shipment,
-                'shipping_option.name'
-            )
-            ?? data_get(
-                $shipment,
-                'carrier'
-            );
+        ?? data_get(
+            $shipment,
+            'shipping_option.name'
+        )
+        ?? data_get(
+            $shipment,
+            'carrier'
+        );
     }
 
+    /**
+     * Código de rastreamento.
+     */
     protected function getTrackingCode(
         array $shipment
     ): ?string {
@@ -1119,12 +991,15 @@ class MercadoLivreOrderService
             $shipment,
             'tracking_number'
         )
-            ?? data_get(
-                $shipment,
-                'tracking_code'
-            );
+        ?? data_get(
+            $shipment,
+            'tracking_code'
+        );
     }
 
+    /**
+     * Endereço de entrega.
+     */
     protected function getShippingAddress(
         array $shipment
     ): ?array {
@@ -1132,21 +1007,22 @@ class MercadoLivreOrderService
             $shipment,
             'receiver_address'
         )
-            ?? data_get(
-                $shipment,
-                'destination.receiver_address'
-            );
+        ?? data_get(
+            $shipment,
+            'destination.receiver_address'
+        );
     }
 
+    /**
+     * Nome da variação.
+     */
     protected function getItemVariation(
         array $item
     ): ?string {
-        $attributes =
-            data_get(
-                $item,
-                'item.variation_attributes',
-                []
-            );
+        $attributes = data_get(
+            $item,
+            'item.variation_attributes'
+        );
 
         if (!$attributes) {
             return null;
@@ -1154,43 +1030,24 @@ class MercadoLivreOrderService
 
         $variations = [];
 
-        foreach (
-            $attributes
-            as $attribute
-        ) {
-            $name =
-                $attribute['name'] ?? null;
+        foreach ($attributes as $attribute) {
+            $name = $attribute['name'] ?? null;
+            $value = $attribute['value_name'] ?? null;
 
-            $value =
-                $attribute['value_name']
-                ?? null;
-
-            if (
-                $name
-                && $value
-            ) {
+            if ($name && $value) {
                 $variations[] =
                     "{$name}: {$value}";
             }
         }
 
         return $variations
-            ? implode(
-                ' | ',
-                $variations
-            )
+            ? implode(' | ', $variations)
             : null;
     }
 
-    public function getUsuario(
-        MercadoLivreConnection $connection
-    ): array {
-        return $this->api->get(
-            $connection,
-            '/users/me'
-        );
-    }
-
+    /**
+     * Conexão ativa.
+     */
     public function getConnection(
         int $userId
     ): MercadoLivreConnection {
@@ -1199,12 +1056,12 @@ class MercadoLivreOrderService
                 'user_id',
                 $userId
             )
-                ->where(
-                    'active',
-                    true
-                )
-                ->latest()
-                ->first();
+            ->where(
+                'active',
+                true
+            )
+            ->latest()
+            ->first();
 
         if (!$connection) {
             throw new RuntimeException(
@@ -1213,5 +1070,108 @@ class MercadoLivreOrderService
         }
 
         return $connection;
+    }
+    public function adsPeriodo(
+        MercadoLivreConnection $connection,
+        $dataInicio,
+        $dataFim
+    ): array {
+        $dataInicio = Carbon::parse($dataInicio)->format('Y-m-d');
+        $dataFim = Carbon::parse($dataFim)->format('Y-m-d');
+
+        $anunciantes = $this->api->get(
+            $connection,
+            '/advertising/advertisers',
+            [
+                'product_id' => 'PADS',
+            ],
+            [
+                'Api-Version' => '1',
+            ]
+        );
+
+        $advertiser = collect(
+            $anunciantes['advertisers'] ?? []
+        )->first(
+            fn ($item) =>
+                ($item['site_id'] ?? null) === 'MLB'
+        );
+
+        if (!$advertiser) {
+            return [
+                'investimento' => 0,
+                'cliques' => 0,
+                'impressoes' => 0,
+                'pedidos' => 0,
+                'faturamento' => 0,
+                'roas' => 0,
+            ];
+        }
+
+        $advertiserId = $advertiser['advertiser_id'];
+        $siteId = $advertiser['site_id'];
+
+        $response = $this->api->get(
+            $connection,
+            "/advertising/{$siteId}/advertisers/{$advertiserId}/product_ads/campaigns/search",
+            [
+                'limit' => 50,
+                'offset' => 0,
+                'date_from' => $dataInicio,
+                'date_to' => $dataFim,
+                'metrics' => implode(',', [
+                    'clicks',
+                    'prints',
+                    'cost',
+                    'direct_amount',
+                    'indirect_amount',
+                    'total_amount',
+                    'direct_units_quantity',
+                    'indirect_units_quantity',
+                    'units_quantity',
+                    'roas',
+                ]),
+                'metrics_summary' => 'true',
+            ],
+            [
+                'api-version' => '2',
+            ]
+        );
+
+        $metricas = $response['metrics_summary'] ?? [];
+
+        $investimento = (float) (
+            $metricas['cost'] ?? 0
+        );
+
+        $faturamento = (float) (
+            $metricas['total_amount'] ?? 0
+        );
+
+        $cliques = (int) (
+            $metricas['clicks'] ?? 0
+        );
+
+        $impressoes = (int) (
+            $metricas['prints'] ?? 0
+        );
+
+        $pedidos = (int) (
+            $metricas['advertising_items_quantity']
+            ?? 0
+        );
+
+        $roas = $investimento > 0
+            ? $faturamento / $investimento
+            : 0;
+
+        return [
+            'investimento' => round($investimento, 2),
+            'cliques' => $cliques,
+            'impressoes' => $impressoes,
+            'pedidos' => $pedidos,
+            'faturamento' => round($faturamento, 2),
+            'roas' => round($roas, 2),
+        ];
     }
 }

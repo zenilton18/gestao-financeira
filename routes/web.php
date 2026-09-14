@@ -14,7 +14,8 @@ use App\Http\Controllers\MercadoLivre\MercadoLivreAuthController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreOrderController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreProductController;
 use App\Http\Controllers\ProdutoController;
-
+use App\Http\Controllers\PedidosGeral;
+use App\Http\Controllers\MercadoLivreWebhookController;
 
 /*
 |--------------------------------------------------------------------------
@@ -120,6 +121,10 @@ Route::prefix('produtos')->group(function () {
 */
 
 Route::middleware('auth')->group(function () {
+
+
+    Route::get('pedidos/dashboard', [PedidosGeral::class, 'dashboard'])->name('pedidosgeral');
+    Route::post('/mercadolivre/webhook',[MercadoLivreWebhookController::class,'receber']);
 
     /*
     |--------------------------------------------------------------------------
@@ -236,20 +241,16 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/pedidos/importar', [MercadoLivreOrderController::class, 'importar'])
             ->name('mercadolivre.pedidos.importar');
-            Route::get(
+        Route::get('/produtos',[MercadoLivreProductController::class, 'show']
+            )->name('mercadolivre.produtos.show');
+        Route::get('/pedidos/importar-todos', [MercadoLivreOrderController::class, 'importarTodos']
+            )->name('mercadolivre.pedidos.importar.todos');
+
+         
+        Route::get(
             '/produtos',
             [MercadoLivreProductController::class, 'show']
         )->name('mercadolivre.produtos.show');
-        Route::get('/pedidos/importar-todos', [
-    MercadoLivreOrderController::class,
-    'importarTodos'
-])->name('mercadolivre.pedidos.importar.todos');
-
-         
-    Route::get(
-        '/produtos',
-        [MercadoLivreProductController::class, 'show']
-    )->name('mercadolivre.produtos.show');
 
     Route::get(
         '/produtos/lista',

@@ -47,11 +47,15 @@ class Conta extends Model
      */
     public function scopeApenasFinanceiro($query)
     {
+
+    
         return $query
             ->where(function ($q) {
                 $q->whereNull('centro_custo')
                     ->orWhere('centro_custo', '!=', 'venda_produtos');
             });
+
+            
             // ->where(function ($q) {
             //     $q->whereNull('centro_custo')
             //         ->orWhere('centro_custo', '!=', 'test');
