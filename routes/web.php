@@ -124,8 +124,7 @@ Route::middleware('auth')->group(function () {
 
 
     Route::get('pedidos/dashboard', [PedidosGeral::class, 'dashboard'])->name('pedidosgeral');
-    Route::post('/mercadolivre/webhook',[MercadoLivreWebhookController::class,'receber']);
-
+    
     /*
     |--------------------------------------------------------------------------
     | Connect & OAuth Shopee
