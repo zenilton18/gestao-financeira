@@ -99,41 +99,32 @@ class MercadoLivreOrderController extends Controller
         }
     }
 
-    public function importarTodos(
-        Request $request,
-        MercadoLivreOrderService $service
-    ) {
+
+    public function importarTodos(Request $request, MercadoLivreOrderService $service)
+    {
         try {
             set_time_limit(0);
 
-            $connection =
-                $service->getConnection(
-                    $request->user()->id
-                );
+            $connection = $service->getConnection($request->user()->id);
 
-            $resultado =
-                $service->importarTodosPedidos(
-                    $connection
-                );
+            $resultado = $service->importarTodos($connection);
 
             return response()->json([
                 'success' => true,
-                'message' =>
-                    'Importação dos pedidos concluída.',
+                'message' => 'Importação dos pedidos concluída.',
                 'resultado' => $resultado,
             ]);
         } catch (\Throwable $e) {
             return response()->json([
                 'success' => false,
-                'message' =>
-                    $e->getMessage(),
-                'file' =>
-                    $e->getFile(),
-                'line' =>
-                    $e->getLine(),
+                'message' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ], 500);
         }
     }
+
+
 
 
 

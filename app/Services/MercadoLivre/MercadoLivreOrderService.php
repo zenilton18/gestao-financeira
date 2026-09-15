@@ -6,7 +6,7 @@ use App\Models\MercadoLivreConnection;
 use App\Models\Pedido;
 use App\Models\Product;
 use App\Models\ProductVariation;
-use Illuminate\Support\Carbon;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -22,119 +22,113 @@ class MercadoLivreOrderService
     /**
      * Importa todos os pedidos do Mercado Livre.
      */
-    public function importarTodos(
-        MercadoLivreConnection $connection,
-        int $limit = 50
-    ): array {
-        $resultado = [
-            'encontrados' => 0,
-            'processados' => 0,
-            'criados' => 0,
-            'atualizados' => 0,
-            'erros' => 0,
-            'detalhes_erros' => [],
-        ];
+    public function importarTodos(MercadoLivreConnection $connection, int $limit = 50): array
+{
+    $resultado = [
+        'encontrados' => 0,
+        'processados' => 0,
+        'criados' => 0,
+        'atualizados' => 0,
+        'erros' => 0,
+        'detalhes_erros' => [],
+    ];
 
-        $userId = $connection->mercadolivre_user_id;
+    $userId = $connection->mercadolivre_user_id;
+    $offset = 0;
 
-        $offset = 0;
+    do {
+        try {
+            $pedidos = $this->getPedidos($connection, $userId, $limit, $offset);
+        } catch (\Throwable $e) {
+            Log::error('[Mercado Livre] Erro ao buscar pedidos.', [
+                'connection_id' => $connection->id,
+                'mercadolivre_user_id' => $userId,
+                'limit' => $limit,
+                'offset' => $offset,
+                'erro' => $e->getMessage(),
+            ]);
 
-        do {
-            $pedidos = $this->getPedidos(
-                $connection,
-                $userId,
-                $limit,
-                $offset
-            );
+            $resultado['erros']++;
+            $resultado['detalhes_erros'][] = [
+                'etapa' => 'buscar_pedidos',
+                'erro' => $e->getMessage(),
+            ];
 
-            $orders = $pedidos['results'] ?? [];
+            break;
+        }
 
-            if (empty($orders)) {
-                break;
+        $orders = $pedidos['results'] ?? [];
+
+        if (empty($orders)) {
+            break;
+        }
+
+        $resultado['encontrados'] += count($orders);
+
+        foreach ($orders as $order) {
+            $orderId = is_array($order) ? ($order['id'] ?? null) : $order;
+
+            if (!$orderId) {
+                continue;
             }
 
-            $resultado['encontrados'] += count($orders);
+            try {
+                $existia = Pedido::where('origem', 'mercadolivre')
+                    ->where('pedido_externo', (string) $orderId)
+                    ->exists();
 
-            foreach ($orders as $order) {
-                $orderId = is_array($order)
-                    ? ($order['id'] ?? null)
-                    : $order;
+                $this->salvarPedido($connection, (string) $orderId);
 
-                if (!$orderId) {
-                    continue;
+                $resultado['processados']++;
+
+                if ($existia) {
+                    $resultado['atualizados']++;
+                } else {
+                    $resultado['criados']++;
                 }
 
-                try {
-                    $existia = Pedido::where('origem', 'mercadolivre')
-                        ->where('pedido_externo', (string) $orderId)
-                        ->exists();
+                usleep(300000);
+            } catch (\Throwable $e) {
+                $resultado['erros']++;
 
-                    $this->salvarPedido(
-                        $connection,
-                        (string) $orderId
-                    );
+                $resultado['detalhes_erros'][] = [
+                    'order_id' => $orderId,
+                    'erro' => $e->getMessage(),
+                ];
 
-                    $resultado['processados']++;
-
-                    if ($existia) {
-                        $resultado['atualizados']++;
-                    } else {
-                        $resultado['criados']++;
-                    }
-
-                    /*
-                     * Pequena pausa para reduzir o risco de HTTP 429.
-                     */
-                    usleep(300000);
-
-                } catch (\Throwable $e) {
-                    $resultado['erros']++;
-
-                    $resultado['detalhes_erros'][] = [
-                        'order_id' => $orderId,
-                        'erro' => $e->getMessage(),
-                    ];
-
-                    Log::error(
-                        '[Mercado Livre] Erro ao importar pedido.',
-                        [
-                            'order_id' => $orderId,
-                            'erro' => $e->getMessage(),
-                        ]
-                    );
-                }
+                Log::error('[Mercado Livre] Erro ao processar pedido.', [
+                    'order_id' => $orderId,
+                    'erro' => $e->getMessage(),
+                    'arquivo' => $e->getFile(),
+                    'linha' => $e->getLine(),
+                ]);
             }
+        }
 
-            $offset += $limit;
+        $offset += $limit;
 
-            /*
-             * Pausa entre páginas.
-             */
-            sleep(1);
+        sleep(1);
+    } while (count($orders) >= $limit);
 
-        } while (count($orders) >= $limit);
-
-        return $resultado;
-    }
+    return $resultado;
+}
 
     /**
      * Busca pedidos do Mercado Livre.
      */
-    protected function getPedidos(
-        MercadoLivreConnection $connection,
-        string $userId,
-        int $limit,
-        int $offset
-    ): array {
-        return $this->api->get(
-            $connection,
-            "/orders/search?seller={$userId}",
-            [
-                'limit' => $limit,
-                'offset' => $offset,
-                'sort' => 'date_desc',
-            ]
-        );
+    protected function getPedidos(MercadoLivreConnection $connection, string $userId, int $limit, int $offset): array
+    {
+        $dataFim = now();
+        $dataInicio = now()->subDays(1);
+
+        return $this->api->get($connection, '/orders/search', [
+            'seller' => $userId,
+            'order.date_created.from' => $dataInicio->format('Y-m-d\TH:i:s.v\Z'),
+            'order.date_created.to' => $dataFim->format('Y-m-d\TH:i:s.v\Z'),
+            'limit' => $limit,
+            'offset' => $offset,
+            'sort' => 'date_desc',
+        ]);
     }
 
     /**
