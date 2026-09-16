@@ -1,30 +1,64 @@
 <?php
 
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+namespace App\Models;
 
-return new class extends Migration
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Divida extends Model
 {
-    public function up(): void
+    protected $table = 'dividas';
+
+    protected $fillable = [
+        'nome',
+        'descricao',
+        'valor_original',
+        'data_inicio',
+        'data_vencimento',
+        'status',
+    ];
+
+    protected $casts = [
+        'valor_original' => 'decimal:2',
+        'data_inicio' => 'date',
+        'data_vencimento' => 'date',
+    ];
+
+    public function lancamentos(): HasMany
     {
-        Schema::create('contas', function (Blueprint $table) {
-            $table->id();
-            $table->enum('tipo', ['pagar', 'receber']);
-            $table->string('descricao');
-            $table->decimal('valor', 10, 2); // Valor individual da parcela
-            $table->date('data_vencimento');
-            $table->enum('status', ['pendente', 'pago'])->default('pendente');
-            $table->integer('numero_parcela')->default(1);
-            $table->integer('total_parcelas')->default(1);
-            $table->uuid('grupo_id')->nullable(); // Para agrupar as parcelas do mesmo lançamento
-            $table->timestamps();
-            $table->date('data_pagamento')->nullable()->after('data_vencimento');
-        });
+        return $this->hasMany(Conta::class, 'divida_id');
     }
 
-    public function down(): void
+    public function juros(): float
     {
-        Schema::dropIfExists('contas');
+        return round((float) $this->lancamentos()
+            ->where('tipo_lancamento', 'acrescimo')
+            ->sum('valor'), 2);
     }
-};
+
+    public function pago(): float
+    {
+        return round((float) $this->lancamentos()
+            ->where('tipo_lancamento', 'abatimento')
+            ->sum('valor'), 2);
+    }
+
+    public function saldo(): float
+    {
+        return max(0, round(
+            (float) $this->valor_original + $this->juros() - $this->pago(),
+            2
+        ));
+    }
+
+    public function percentualPago(): float
+    {
+        $valor = (float) $this->valor_original;
+
+        if ($valor <= 0) {
+            return 0;
+        }
+
+        return min(100, round(($this->pago() / $valor) * 100));
+    }
+}

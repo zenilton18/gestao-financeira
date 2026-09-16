@@ -9,6 +9,7 @@ use App\Http\Controllers\ShopeeOrderController;
 use App\Services\ShopeeService;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ContaController;
+use App\Http\Controllers\DividaController;
 use App\Http\Controllers\ShopeeWebhookController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreAuthController;
 use App\Http\Controllers\MercadoLivre\MercadoLivreOrderController;
@@ -16,6 +17,8 @@ use App\Http\Controllers\MercadoLivre\MercadoLivreProductController;
 use App\Http\Controllers\ProdutoController;
 use App\Http\Controllers\PedidosGeral;
 use App\Http\Controllers\MercadoLivreWebhookController;
+use App\Models\Divida;
+
 
 /*
 |--------------------------------------------------------------------------
@@ -43,6 +46,23 @@ Route::get('/dashboard/lancamentos-data', [
     DashboardController::class,
     'lancamentosPorData'
 ])->name('dashboard.lancamentos.data');
+
+Route::get('/dividas', [DividaController::class, 'index'])
+    ->name('dividas.index');
+
+Route::get('/dividas/criar', [DividaController::class, 'create'])
+    ->name('dividas.create');
+
+Route::post('/dividas', [DividaController::class, 'store'])
+    ->name('dividas.store');
+
+Route::get('/dividas/{divida}', [DividaController::class, 'show'])
+    ->name('dividas.show');
+
+Route::post('/dividas/{divida}/lancamento', [DividaController::class, 'adicionarLancamento'])
+    ->name('dividas.lancamento');
+    Route::post('/dividas/{divida}/lancamento', [DividaController::class, 'adicionarLancamento'])
+    ->name('dividas.adicionarLancamento');
 
 
 Route::prefix('produtos')->group(function () {
@@ -114,6 +134,7 @@ Route::prefix('produtos')->group(function () {
     ])->name('produtos.estoque.retirar');
 
 });
+
 /*
 |--------------------------------------------------------------------------
 | Rotas Autenticadas
@@ -148,7 +169,7 @@ Route::middleware('auth')->group(function () {
         return redirect()->route('shopee.dashboard');
     });
 
-    Route::get('/shopee/dashboard', [ShopeeDashboardController::class, 'index'])
+    Route::get('/shopee/dashboard', [PedidosGeral::class, 'dashboard'])
         ->name('shopee.dashboard');
 
     /*

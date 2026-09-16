@@ -3,462 +3,292 @@
 namespace App\Http\Controllers;
 
 use App\Models\Conta;
+use App\Models\Divida;
 use App\Models\Produto;
 use Carbon\Carbon;
-use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request)
+    public function index()
     {
-        $agora = Carbon::now();
+        $hoje=Carbon::today();
+        $inicioMes=Carbon::now()->startOfMonth();
+        $fimMes=Carbon::now()->endOfMonth();
 
-        $mesAtual = $agora->month;
-        $anoAtual = $agora->year;
+        $contas=Conta::apenasFinanceiro();
 
-        $hoje = $agora->copy()->startOfDay();
+        $saldoAtual=(clone $contas)
+            ->where('status','pago')
+            ->selectRaw("
+                SUM(
+                    CASE
+                        WHEN tipo='receber' THEN valor
+                        WHEN tipo='pagar' THEN -valor
+                        ELSE 0
+                    END
+                ) as total
+            ")
+            ->value('total')??0;
 
-        /*
-         * =========================================================
-         * FILTROS
-         * =========================================================
-         */
-
-        $filtro = $request->get('filtro');
-
-        $periodo = $request->get('periodo', 'mes');
-
-        if (!in_array($periodo, ['dia', 'semana', 'mes'])) {
-            $periodo = 'mes';
-        }
-
-        $dataSelecionada = $request->get('data');
-
-        try {
-            $dataSelecionada = $dataSelecionada
-                ? Carbon::parse($dataSelecionada)->startOfDay()
-                : $hoje->copy();
-        } catch (\Exception $e) {
-            $dataSelecionada = $hoje->copy();
-        }
-
-        /*
-         * =========================================================
-         * 1. SALDO FINANCEIRO
-         * =========================================================
-         *
-         * Produtos NÃO entram aqui.
-         */
-
-        $totalRecebidoAcumulado = Conta::apenasFinanceiro()
-            ->where('tipo', 'receber')
-            ->where('status', 'pago')
+        $totalRecebidoAcumulado=(clone $contas)
+            ->where('tipo','receber')
+            ->where('status','pago')
             ->sum('valor');
 
-        $totalPagoAcumulado = Conta::apenasFinanceiro()
-            ->where('tipo', 'pagar')
-            ->where('status', 'pago')
-            ->sum('valor');
-            
-
-        $saldoAtual = $totalRecebidoAcumulado - $totalPagoAcumulado;
-
-        /*
-         * =========================================================
-         * 2. MÉTRICAS FINANCEIRAS DO MÊS
-         * =========================================================
-         */
-
-        $totalRecebidoMensal = Conta::apenasFinanceiro()
-            ->where('tipo', 'receber')
-            ->where('status', 'pago')
-            ->whereMonth('data_pagamento', $mesAtual)
-            ->whereYear('data_pagamento', $anoAtual)
+        $totalPagoAcumulado=(clone $contas)
+            ->where('tipo','pagar')
+            ->where('status','pago')
             ->sum('valor');
 
-        $totalPagoMensal = Conta::apenasFinanceiro()
-            ->where('tipo', 'pagar')
-            ->where('status', 'pago')
-            ->whereMonth('data_pagamento', $mesAtual)
-            ->whereYear('data_pagamento', $anoAtual)
+        $totalRecebidoMensal=(clone $contas)
+            ->where('tipo','receber')
+            ->where('status','pago')
+            ->whereBetween('data_pagamento',[$inicioMes,$fimMes])
             ->sum('valor');
 
-        $resultadoMensal = $totalRecebidoMensal - $totalPagoMensal;
+        $totalPagoMensal=(clone $contas)
+            ->where('tipo','pagar')
+            ->where('status','pago')
+            ->whereBetween('data_pagamento',[$inicioMes,$fimMes])
+            ->sum('valor');
 
-        $totalPendenteMensal = Conta::apenasFinanceiro()
-            ->where('status', 'pendente')
-            ->whereMonth('data_pagamento', $mesAtual)
-            ->whereYear('data_pagamento', $anoAtual)
+        $resultadoMensal=$totalRecebidoMensal-$totalPagoMensal;
+
+        $totalPendenteMensal=(clone $contas)
+            ->where('status','pendente')
+            ->whereBetween('data_vencimento',[$inicioMes,$fimMes])
+            ->sum('valor');
+
+        $entradasHoje=(clone $contas)
+            ->where('tipo','receber')
+            ->where('status','pago')
+            ->whereDate('data_pagamento',$hoje)
+            ->sum('valor');
+
+        $saidasHoje=(clone $contas)
+            ->where('tipo','pagar')
+            ->where('status','pago')
+            ->whereDate('data_pagamento',$hoje)
             ->sum('valor');
 
         /*
-         * =========================================================
-         * 3. MOVIMENTAÇÃO FINANCEIRA DE HOJE
-         * =========================================================
-         */
+        |--------------------------------------------------------------------------
+        | Vendas de produtos
+        |--------------------------------------------------------------------------
+        */
 
-        $entradasHoje = Conta::apenasFinanceiro()
-            ->where('tipo', 'receber')
-            ->where('status', 'pago')
-            ->whereDate('data_pagamento', $hoje)
-            ->sum('valor');
-
-        $saidasHoje = Conta::apenasFinanceiro()
-            ->where('tipo', 'pagar')
-            ->where('status', 'pago')
-            ->whereDate('data_pagamento', $hoje)
-            ->sum('valor');
-
-        /*
-         * =========================================================
-         * 4. PRODUTOS
-         * =========================================================
-         *
-         * Produtos são calculados separadamente.
-         */
-
-        $vendasProdutosMes = Conta::apenasVendasProdutos()
-            ->with('produto')
-            ->where('status', 'pago')
-            ->whereMonth('data_pagamento', $mesAtual)
-            ->whereYear('data_pagamento', $anoAtual)
+        $vendasProdutos=(clone $contas)
+            ->apenasVendasProdutos()
+            ->where('status','pago')
+            ->whereNotNull('produto_id')
             ->get();
 
-        $faturamentoProdutos = $vendasProdutosMes->sum('valor');
+        $faturamentoProdutos=0;
+        $quantidadeProdutosVendidos=0;
+        $custoProdutos=0;
+        $lucroProdutos=0;
 
-        $quantidadeProdutosVendidos = $vendasProdutosMes->sum(
-            fn ($lancamento) => (int) ($lancamento->quantidade ?? 1)
-        );
+        foreach($vendasProdutos as $venda){
+            $quantidade=(float) ($venda->quantidade??1);
+            $valor=(float) ($venda->valor??0);
+            $produto=$venda->produto;
+            $custo=(float) ($produto->preco_custo??0);
 
-        $custoProdutos = $vendasProdutosMes->sum(function ($lancamento) {
-            if (!$lancamento->produto) {
-                return 0;
-            }
+            $faturamentoProdutos+=$valor;
+            $quantidadeProdutosVendidos+=$quantidade;
+            $custoProdutos+=$quantidade*$custo;
+        }
 
-            return (float) $lancamento->produto->preco_custo
-                * (int) ($lancamento->quantidade ?? 1);
-        });
+        $lucroProdutos=$faturamentoProdutos-$custoProdutos;
 
-        $lucroProdutos = $faturamentoProdutos - $custoProdutos;
-
-        /*
-         * =========================================================
-         * PRODUTOS VENDIDOS HOJE
-         * =========================================================
-         */
-
-        $vendasProdutosHoje = Conta::apenasVendasProdutos()
-            ->with('produto')
-            ->where('status', 'pago')
-            ->whereDate('data_pagamento', $hoje)
+        $vendasProdutosHoje=(clone $contas)
+            ->apenasVendasProdutos()
+            ->where('status','pago')
+            ->whereNotNull('produto_id')
+            ->whereDate('data_pagamento',$hoje)
             ->get();
 
-        $faturamentoProdutosHoje = $vendasProdutosHoje->sum('valor');
+        $faturamentoProdutosHoje=0;
+        $quantidadeProdutosVendidosHoje=0;
+        $lucroProdutosHoje=0;
 
-        $quantidadeProdutosHoje = $vendasProdutosHoje->sum(
-            fn ($lancamento) => (int) ($lancamento->quantidade ?? 1)
-        );
+        foreach($vendasProdutosHoje as $venda){
+            $quantidade=(float) ($venda->quantidade??1);
+            $valor=(float) ($venda->valor??0);
+            $produto=$venda->produto;
+            $custo=(float) ($produto->preco_custo??0);
 
-        $custoProdutosHoje = $vendasProdutosHoje->sum(function ($lancamento) {
-            if (!$lancamento->produto) {
-                return 0;
-            }
+            $faturamentoProdutosHoje+=$valor;
+            $quantidadeProdutosVendidosHoje+=$quantidade;
+            $lucroProdutosHoje+=$valor-($quantidade*$custo);
+        }
 
-            return (float) $lancamento->produto->preco_custo
-                * (int) ($lancamento->quantidade ?? 1);
-        });
+        $produtosMetricas=Produto::query()->get();
 
-        $lucroProdutosHoje = $faturamentoProdutosHoje - $custoProdutosHoje;
-
-        /*
-         * =========================================================
-         * ESTOQUE BAIXO
-         * =========================================================
-         *
-         * Agora enviamos os produtos completos para o Blade.
-         */
-
-        $produtosEstoqueBaixo = Produto::query()
-            ->whereColumn(
-                'quantidade_estoque',
-                '<=',
-                'estoque_minimo'
-            )
+        $produtosEstoqueBaixo=Produto::query()
+            ->whereColumn('quantidade_estoque','<=','estoque_minimo')
             ->orderBy('quantidade_estoque')
-            ->take(8)
             ->get();
 
-        $quantidadeProdutosEstoqueBaixo = Produto::query()
-            ->whereColumn(
-                'quantidade_estoque',
-                '<=',
-                'estoque_minimo'
-            )
-            ->count();
+        /*
+        |--------------------------------------------------------------------------
+        | Dívidas
+        |--------------------------------------------------------------------------
+        */
 
-        $produtosMetricas = [
-            'faturamento_mensal' => (float) $faturamentoProdutos,
-            'itens_vendidos_mes' => (int) $quantidadeProdutosVendidos,
-            'custo_mensal' => (float) $custoProdutos,
-            'lucro_mensal' => (float) $lucroProdutos,
-            'faturamento_hoje' => (float) $faturamentoProdutosHoje,
-            'itens_vendidos_hoje' => (int) $quantidadeProdutosHoje,
-            'lucro_hoje' => (float) $lucroProdutosHoje,
-            'estoque_baixo' => (int) $quantidadeProdutosEstoqueBaixo,
+        $dividas=Divida::latest()->get();
+
+$dividas=Divida::with(['lancamentos'=>fn($query)=>$query->latest()])->latest()->get();
+
+$dividasEmAndamento=$dividas
+    ->filter(fn($divida)=>$divida->saldo()>0)
+    ->map(function($divida){
+        $valorDivida=(float) $divida->valor_original;
+        $pago=$divida->pago();
+        $juros=$divida->juros();
+        $saldo=$divida->saldo();
+        $valorGasto=round($pago+$juros,2);
+
+        return [
+            'id'=>$divida->id,
+            'nome'=>$divida->nome,
+            'descricao'=>$divida->descricao,
+            'status'=>$divida->status==='quitada'?'Quitada':'Em aberto',
+            'valorDivida'=>$valorDivida,
+            'pago'=>$pago,
+            'juros'=>$juros,
+            'valorGasto'=>$valorGasto,
+            'saldo'=>$saldo,
+            'percentual'=>$divida->percentualPago(),
+            'dataInicio'=>$divida->data_inicio?->format('d/m/Y'),
+            'dataVencimento'=>$divida->data_vencimento?->format('d/m/Y'),
+            'icone'=>'bi-credit-card',
+            'historico'=>$divida->lancamentos->map(function($lancamento){
+                return [
+                    'id'=>$lancamento->id,
+                    'tipo'=>$lancamento->tipo_lancamento,
+                    'descricao'=>$lancamento->descricao,
+                    'valor'=>(float) $lancamento->valor,
+                    'data'=>$lancamento->data_vencimento?->format('d/m/Y'),
+                ];
+            })->values()->all(),
         ];
+    })
+    ->values();
+
+$totalDividas=$dividas->sum(
+    fn($divida)=>(float) $divida->valor_original
+);
+
+$totalPagoDividas=$dividas->sum(
+    fn($divida)=>$divida->pago()
+);
+
+$totalJurosDividas=$dividas->sum(
+    fn($divida)=>$divida->juros()
+);
+
+$totalGastoDividas=$dividas->sum(
+    fn($divida)=>round($divida->pago()+$divida->juros(),2)
+);
+
+$totalRestanteDividas=$dividas->sum(
+    fn($divida)=>$divida->saldo()
+);
+
+$quantidadeDividasEmAndamento=$dividasEmAndamento->count();
+
+
+        $totalDividas=$dividas->sum(
+            fn($divida)=>(float) $divida->valor_original
+        );
+
+        $totalPagoDividas=$dividas->sum(
+            fn($divida)=>$divida->pago()
+        );
+
+        $totalJurosDividas=$dividas->sum(
+            fn($divida)=>$divida->juros()
+        );
+
+        $totalGastoDividas=$dividas->sum(
+            fn($divida)=>$divida->valorGasto()
+        );
+
+        $totalRestanteDividas=$dividas->sum(
+            fn($divida)=>$divida->saldo()
+        );
+
+        $quantidadeDividasEmAndamento=$dividasEmAndamento->count();
 
         /*
-         * =========================================================
-         * 5. GRÁFICO FINANCEIRO
-         * =========================================================
-         *
-         * Somente financeiro.
-         * Vendas de produtos não entram.
-         */
+        |--------------------------------------------------------------------------
+        | Gráfico
+        |--------------------------------------------------------------------------
+        */
 
-        $labelsGrafico = [];
-        $entradasGrafico = [];
-        $saidasGrafico = [];
-        $datasGrafico = [];
+        $periodo=request('periodo','mes');
+        $rotulosGrafico=[];
+        $entradasGrafico=[];
+        $saidasGrafico=[];
 
-        if ($periodo === 'dia') {
+        if($periodo==='dia'){
+            for($hora=0;$hora<24;$hora++){
+                $rotulosGrafico[]=str_pad($hora,2,'0',STR_PAD_LEFT).'h';
 
-            $inicio = $dataSelecionada->copy()->startOfDay();
-            $fim = $dataSelecionada->copy()->endOfDay();
+                $entradasGrafico[]=(clone $contas)
+                    ->where('tipo','receber')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$hoje)
+                    ->whereRaw('HOUR(data_pagamento)=?',$hora)
+                    ->sum('valor');
 
-            $datasGrafico[] = $dataSelecionada->copy();
-            $labelsGrafico[] = $dataSelecionada->format('d/m');
-
-        } elseif ($periodo === 'semana') {
-
-            $inicio = $dataSelecionada->copy()->startOfWeek();
-            $fim = $dataSelecionada->copy()->endOfWeek();
-
-            $data = $inicio->copy();
-
-            while ($data->lte($fim)) {
-                $datasGrafico[] = $data->copy();
-                $labelsGrafico[] = $data->format('d/m');
-
-                $data->addDay();
+                $saidasGrafico[]=(clone $contas)
+                    ->where('tipo','pagar')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$hoje)
+                    ->whereRaw('HOUR(data_pagamento)=?',$hora)
+                    ->sum('valor');
             }
+        }elseif($periodo==='semana'){
+            for($i=6;$i>=0;$i--){
+                $data=$hoje->copy()->subDays($i);
+                $rotulosGrafico[]=$data->format('d/m');
 
-        } else {
+                $entradasGrafico[]=(clone $contas)
+                    ->where('tipo','receber')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$data)
+                    ->sum('valor');
 
-            $inicio = $dataSelecionada->copy()->startOfMonth();
-            $fim = $dataSelecionada->copy()->endOfMonth();
+                $saidasGrafico[]=(clone $contas)
+                    ->where('tipo','pagar')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$data)
+                    ->sum('valor');
+            }
+        }else{
+            $dias=$inicioMes->daysInMonth;
 
-            $data = $inicio->copy();
+            for($i=1;$i<=$dias;$i++){
+                $data=$inicioMes->copy()->day($i);
+                $rotulosGrafico[]=$data->format('d/m');
 
-            while ($data->lte($fim)) {
-                $datasGrafico[] = $data->copy();
-                $labelsGrafico[] = $data->format('d');
+                $entradasGrafico[]=(clone $contas)
+                    ->where('tipo','receber')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$data)
+                    ->sum('valor');
 
-                $data->addDay();
+                $saidasGrafico[]=(clone $contas)
+                    ->where('tipo','pagar')
+                    ->where('status','pago')
+                    ->whereDate('data_pagamento',$data)
+                    ->sum('valor');
             }
         }
 
-        $movimentacoesGrafico = Conta::apenasFinanceiro()
-            ->where('status', 'pago')
-            ->whereBetween('data_pagamento', [
-                $inicio->toDateString(),
-                $fim->toDateString(),
-            ])
-            ->get();
-
-        foreach ($datasGrafico as $data) {
-
-            $dataString = $data->format('Y-m-d');
-
-            $entrada = $movimentacoesGrafico
-                ->where('tipo', 'receber')
-                ->filter(function ($item) use ($dataString) {
-                    return Carbon::parse($item->data_pagamento)
-                        ->format('Y-m-d') === $dataString;
-                })
-                ->sum('valor');
-
-            $saida = $movimentacoesGrafico
-                ->where('tipo', 'pagar')
-                ->filter(function ($item) use ($dataString) {
-                    return Carbon::parse($item->data_pagamento)
-                        ->format('Y-m-d') === $dataString;
-                })
-                ->sum('valor');
-
-            $entradasGrafico[] = (float) $entrada;
-            $saidasGrafico[] = (float) $saida;
-        }
-
-        /*
-         * =========================================================
-         * 6. PERÍODO SELECIONADO
-         * =========================================================
-         */
-
-        if ($periodo === 'dia') {
-
-            $inicioSelecionado = $dataSelecionada->copy()->startOfDay();
-            $fimSelecionado = $dataSelecionada->copy()->endOfDay();
-
-        } elseif ($periodo === 'semana') {
-
-            $inicioSelecionado = $dataSelecionada->copy()->startOfWeek();
-            $fimSelecionado = $dataSelecionada->copy()->endOfWeek();
-
-        } else {
-
-            $inicioSelecionado = $dataSelecionada->copy()->startOfMonth();
-            $fimSelecionado = $dataSelecionada->copy()->endOfMonth();
-        }
-
-        /*
-         * =========================================================
-         * 7. ENTRADAS E SAÍDAS DO PERÍODO
-         * =========================================================
-         */
-
-        $entradasDataSelecionada = Conta::apenasFinanceiro()
-            ->where('tipo', 'receber')
-            ->where('status', 'pago')
-            ->whereBetween('data_pagamento', [
-                $inicioSelecionado->toDateString(),
-                $fimSelecionado->toDateString(),
-            ])
-            ->sum('valor');
-
-        $saidasDataSelecionada = Conta::apenasFinanceiro()
-            ->where('tipo', 'pagar')
-            ->where('status', 'pago')
-            ->whereBetween('data_pagamento', [
-                $inicioSelecionado->toDateString(),
-                $fimSelecionado->toDateString(),
-            ])
-            ->sum('valor');
-
-        /*
-         * =========================================================
-         * 8. LANÇAMENTOS FINANCEIROS DO PERÍODO
-         * =========================================================
-         *
-         * Produtos não aparecem nesta lista.
-         */
-
-        $lancamentosDataSelecionada = Conta::apenasFinanceiro()
-            ->with('produto')
-            ->whereBetween('data_pagamento', [
-                $inicioSelecionado->toDateString(),
-                $fimSelecionado->toDateString(),
-            ])
-            ->orderBy('data_pagamento')
-            ->orderBy('created_at')
-            ->get();
-
-        /*
-         * =========================================================
-         * 9. FILTROS
-         * =========================================================
-         */
-
-        $queryLancamentos = Conta::query();
-
-        switch ($filtro) {
-
-            case 'recebido':
-
-                $queryLancamentos
-                    ->apenasFinanceiro()
-                    ->where('tipo', 'receber')
-                    ->where('status', 'pago')
-                    ->whereMonth('data_pagamento', $mesAtual)
-                    ->whereYear('data_pagamento', $anoAtual);
-
-                break;
-
-            case 'pago':
-
-                $queryLancamentos
-                    ->apenasFinanceiro()
-                    ->where('tipo', 'pagar')
-                    ->where('status', 'pago')
-                    ->whereMonth('data_pagamento', $mesAtual)
-                    ->whereYear('data_pagamento', $anoAtual);
-
-                break;
-
-            case 'pendente':
-
-                $queryLancamentos
-                    ->apenasFinanceiro()
-                    ->where('status', 'pendente')
-                    ->whereMonth('data_pagamento', $mesAtual)
-                    ->whereYear('data_pagamento', $anoAtual);
-
-                break;
-
-            case 'produtos_mes':
-
-                $queryLancamentos
-                    ->apenasVendasProdutos()
-                    ->where('status', 'pago')
-                    ->whereMonth('data_pagamento', $mesAtual)
-                    ->whereYear('data_pagamento', $anoAtual);
-
-                break;
-
-            case 'produtos_hoje':
-
-                $queryLancamentos
-                    ->apenasVendasProdutos()
-                    ->where('status', 'pago')
-                    ->whereDate('data_pagamento', $hoje);
-
-                break;
-
-            default:
-
-                $queryLancamentos = null;
-
-                break;
-        }
-
-        /*
-         * =========================================================
-         * 10. ÚLTIMOS LANÇAMENTOS
-         * =========================================================
-         *
-         * Sem filtro:
-         * somente lançamentos financeiros.
-         *
-         * Com produtos_mes/produtos_hoje:
-         * somente produtos.
-         */
-
-        if ($filtro && $queryLancamentos) {
-
-            $ultimosLancamentos = $queryLancamentos
-                ->with('produto')
-                ->orderBy('data_pagamento', 'desc')
-                ->orderBy('created_at', 'desc')
-                ->take(50)
-                ->get();
-
-        } else {
-
-            $ultimosLancamentos = Conta::apenasFinanceiro()
-                ->with('produto')
-                ->orderBy('created_at', 'desc')
-                ->take(8)
-                ->get();
-        }
-
-        /*
-         * =========================================================
-         * 11. RETORNO
-         * =========================================================
-         */
-
-        return view('dashboard', compact(
+        return view('dashboard',compact(
             'saldoAtual',
             'totalRecebidoAcumulado',
             'totalPagoAcumulado',
@@ -468,35 +298,26 @@ class DashboardController extends Controller
             'totalPendenteMensal',
             'entradasHoje',
             'saidasHoje',
-
             'faturamentoProdutos',
             'quantidadeProdutosVendidos',
             'custoProdutos',
             'lucroProdutos',
-
             'faturamentoProdutosHoje',
-            'quantidadeProdutosHoje',
+            'quantidadeProdutosVendidosHoje',
             'lucroProdutosHoje',
-
             'produtosEstoqueBaixo',
             'produtosMetricas',
-
-            'ultimosLancamentos',
-
-            'filtro',
-            'periodo',
-            'dataSelecionada',
-
-            'labelsGrafico',
+            'dividas',
+            'dividasEmAndamento',
+            'totalDividas',
+            'totalPagoDividas',
+            'totalJurosDividas',
+            'totalGastoDividas',
+            'totalRestanteDividas',
+            'quantidadeDividasEmAndamento',
+            'rotulosGrafico',
             'entradasGrafico',
-            'saidasGrafico',
-
-            'entradasDataSelecionada',
-            'saidasDataSelecionada',
-            'lancamentosDataSelecionada',
-
-            'inicioSelecionado',
-            'fimSelecionado'
+            'saidasGrafico'
         ));
     }
 }

@@ -22,6 +22,8 @@ class Conta extends Model
         'numero_parcela',
         'total_parcelas',
         'grupo_id',
+        'divida_id',
+        'tipo_lancamento',
     ];
 
     protected $casts = [
@@ -31,46 +33,26 @@ class Conta extends Model
         'valor' => 'float',
     ];
 
-    /**
-     * Produto relacionado ao lançamento.
-     */
     public function produto()
     {
-        return $this->belongsTo(Produto::class, 'produto_id');
+        return $this->belongsTo(Produto::class,'produto_id');
     }
 
-    /**
-     * Retorna somente os lançamentos financeiros.
-     *
-     * Vendas de produtos ficam completamente separadas
-     * do financeiro normal.
-     */
+    public function divida()
+    {
+        return $this->belongsTo(Divida::class,'divida_id');
+    }
+
     public function scopeApenasFinanceiro($query)
     {
-
-    
-        return $query
-            ->where(function ($q) {
-                $q->whereNull('centro_custo')
-                    ->orWhere('centro_custo', '!=', 'venda_produtos');
-            });
-
-            
-            // ->where(function ($q) {
-            //     $q->whereNull('centro_custo')
-            //         ->orWhere('centro_custo', '!=', 'test');
-            // })
-            // ->where(function ($q) {
-            //     $q->whereNull('descricao')
-            //         ->orWhere('descricao', 'not like', '%zenilton%');
-            // });
+        return $query->where(function($q){
+            $q->whereNull('centro_custo')
+                ->orWhere('centro_custo','!=','venda_produtos');
+        });
     }
 
-    /**
-     * Retorna somente as vendas de produtos.
-     */
     public function scopeApenasVendasProdutos($query)
     {
-        return $query->where('centro_custo', 'venda_produtos');
+        return $query->where('centro_custo','venda_produtos');
     }
 }
