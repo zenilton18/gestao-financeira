@@ -1,4 +1,4 @@
-<aside class="sidebar">
+<aside class="sidebar" id="menu-lateral">
 
 
     {{-- Logo --}}
@@ -21,6 +21,10 @@
             </small>
 
         </div>
+
+        <button type="button" class="btn-fechar-menu" id="fechar-menu" aria-label="Fechar menu">
+            <i class="bi bi-x-lg"></i>
+        </button>
 
     </div>
 

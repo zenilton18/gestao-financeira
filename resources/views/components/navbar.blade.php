@@ -5,14 +5,18 @@
     <div class="navbar-left">
 
         <button
+            type="button"
             class="btn-menu"
-            @click="menuAberto = !menuAberto">
+            id="botao-menu"
+            aria-label="Abrir menu"
+            aria-controls="menu-lateral"
+            aria-expanded="false">
 
             <i class="bi bi-list"></i>
 
         </button>
 
-        <div>
+        <div class="navbar-titulo">
 
             <h4 class="page-title mb-0">
 
@@ -76,7 +80,7 @@
 
             </div>
 
-            <div>
+            <div class="user-nome">
 
                 <strong>
 
