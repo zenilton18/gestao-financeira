@@ -183,7 +183,7 @@ Route::middleware('auth')->group(function () {
     */
 
     Route::get('/', function () {
-        return redirect()->route('shopee.dashboard');
+        return redirect()->route('painel.vendas');
     });
 
     Route::get('/shopee/dashboard', [PedidosGeral::class, 'dashboard'])

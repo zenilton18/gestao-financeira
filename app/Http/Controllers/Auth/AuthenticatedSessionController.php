@@ -28,7 +28,7 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('shopee.dashboard', absolute: false));
+        return redirect()->intended(route('painel.vendas', absolute: false));
     }
 
     /**
