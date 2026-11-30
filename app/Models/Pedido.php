@@ -17,45 +17,28 @@ class Pedido extends Model
     protected $table = 'pedidos';
 
 
-
-    protected $fillable = [
-
-        'origem',
-'custo_total',
-'lucro_bruto',
-        'pedido_externo',
-
-        'status',
-
-        'status_marketplace',
-
-        'nome_cliente',
-
-        'usuario_cliente',
-
-        'valor_produtos',
-
-        'valor_frete',
-
-        'valor_desconto',
-
-        'valor_total',
-
-        'taxas_marketplace',
-
-        'valor_repasse',
-
-        'transportadora',
-
-        'codigo_rastreio',
-
-        'endereco_entrega',
-
-        'dados_marketplace',
-
-        'data_pedido'
-
-    ];
+protected $fillable = [
+    'origem',
+    'mercadolivre_user_id',
+    'custo_total',
+    'lucro_bruto',
+    'pedido_externo',
+    'status',
+    'status_marketplace',
+    'nome_cliente',
+    'usuario_cliente',
+    'valor_produtos',
+    'valor_frete',
+    'valor_desconto',
+    'valor_total',
+    'taxas_marketplace',
+    'valor_repasse',
+    'transportadora',
+    'codigo_rastreio',
+    'endereco_entrega',
+    'dados_marketplace',
+    'data_pedido'
+];
 
 
 

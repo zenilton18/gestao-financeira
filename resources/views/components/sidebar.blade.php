@@ -46,6 +46,52 @@
         </a>
 
 
+        {{-- Painel de vendas (novo) --}}
+        <a href="{{ route('painel.vendas') }}"
+           class="menu-item {{ request()->routeIs('painel.vendas*') ? 'active' : '' }}">
+            <i class="bi bi-graph-up-arrow"></i>
+            <span>
+                Painel de vendas
+            </span>
+        </a>
+
+        {{-- Lista de pedidos (novo) --}}
+        <a href="{{ route('vendas.pedidos') }}"
+           class="menu-item {{ request()->routeIs('vendas.pedidos') ? 'active' : '' }}">
+            <i class="bi bi-receipt"></i>
+            <span>
+                Pedidos
+            </span>
+        </a>
+
+        {{-- Importar pedidos (planilhas dos marketplaces) --}}
+        <a href="{{ route('tiktok-shop.importar') }}"
+           class="menu-item {{ request()->routeIs('tiktok-shop.importar*') ? 'active' : '' }}">
+            <i class="bi bi-file-earmark-arrow-up"></i>
+            <span>
+                Importar pedidos
+            </span>
+        </a>
+
+        {{-- Importar produtos (catálogo das lojas) --}}
+        <a href="{{ route('tiktok-shop.importar-produtos') }}"
+           class="menu-item {{ request()->routeIs('tiktok-shop.importar-produtos*') ? 'active' : '' }}">
+            <i class="bi bi-box-arrow-in-down"></i>
+            <span>
+                Importar produtos
+            </span>
+        </a>
+
+        {{-- Catálogo de produtos --}}
+        <a href="{{ route('catalogo.produtos') }}"
+           class="menu-item {{ request()->routeIs('catalogo.produtos*') ? 'active' : '' }}">
+            <i class="bi bi-tags"></i>
+            <span>
+                Meus produtos
+            </span>
+        </a>
+
+
 
 
         {{-- Marketplaces --}}

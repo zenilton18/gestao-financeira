@@ -18,7 +18,21 @@ use App\Http\Controllers\ProdutoController;
 use App\Http\Controllers\PedidosGeral;
 use App\Http\Controllers\MercadoLivreWebhookController;
 use App\Models\Divida;
+use App\Http\Controllers\ImportacaoTikTokController;
+use App\Http\Controllers\FechamentoController;
 
+Route::get('/fechamento', [FechamentoController::class, 'index'])
+    ->name('fechamento.index');
+
+Route::get('/tiktok/diagnosticar-pedido-items', [\App\Http\Controllers\ImportacaoTikTokController::class, 'diagnosticarPedidoItems']);
+
+Route::get('/tiktok/diagnosticar-chicote', [\App\Http\Controllers\ImportacaoTikTokController::class, 'diagnosticarChicote']);
+
+
+
+Route::get('/tiktok/importacao', [ImportacaoTikTokController::class, 'index'])->name('tiktok.importacao');
+Route::post('/tiktok/importacao', [ImportacaoTikTokController::class, 'lerArquivo'])->name('tiktok.importar');
+Route::post('/tiktok/importacao/confirmar', [ImportacaoTikTokController::class, 'confirmar'])->name('tiktok.importacao.confirmar');
 
 /*
 |--------------------------------------------------------------------------
@@ -34,6 +48,9 @@ Route::get('/contas', [ContaController::class, 'create'])
 
 Route::patch('/contas/{id}/dar-baixa', [ContaController::class, 'darBaixa'])
     ->name('contas.darBaixa');
+
+    Route::get('/diagnostico-tiktok', [\App\Http\Controllers\ShopeeDashboardController::class, 'diagnosticarTikTok']);
+
 
 Route::get('/dashboard', [DashboardController::class, 'index'])
     ->name('dashboard');
@@ -296,3 +313,54 @@ Route::middleware('auth')->group(function () {
 */
 
 require __DIR__ . '/auth.php';
+
+/*
+|--------------------------------------------------------------------------
+| TikTok Shop — importação de planilha (novo)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->prefix('tiktok-shop')->name('tiktok-shop.')->group(function () {
+    Route::get('/importar', [\App\Http\Controllers\TikTokShop\ImportacaoPlanilhaController::class, 'formulario'])
+        ->name('importar');
+    Route::post('/importar', [\App\Http\Controllers\TikTokShop\ImportacaoPlanilhaController::class, 'ler'])
+        ->name('importar.ler');
+    Route::post('/importar/confirmar', [\App\Http\Controllers\TikTokShop\ImportacaoPlanilhaController::class, 'confirmar'])
+        ->name('importar.confirmar');
+    Route::get('/importar-produtos', [\App\Http\Controllers\TikTokShop\ImportacaoProdutosController::class, 'formulario'])
+        ->name('importar-produtos');
+    Route::post('/importar-produtos', [\App\Http\Controllers\TikTokShop\ImportacaoProdutosController::class, 'importar'])
+        ->name('importar-produtos.enviar');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Catálogo de produtos (novo)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->prefix('catalogo')->name('catalogo.')->group(function () {
+    Route::get('/produtos', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'lista'])
+        ->name('produtos');
+    Route::put('/produtos/{produto}', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'atualizar'])
+        ->name('produtos.atualizar');
+    Route::post('/pedidos/recalcular', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'recalcularPedidos'])
+        ->name('pedidos.recalcular');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Lista de pedidos dos marketplaces (novo)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->get('/vendas/pedidos', [\App\Http\Controllers\Vendas\PedidosController::class, 'lista'])
+    ->name('vendas.pedidos');
+
+/*
+|--------------------------------------------------------------------------
+| Painel de vendas (novo)
+|--------------------------------------------------------------------------
+*/
+Route::middleware('auth')->prefix('painel-vendas')->name('painel.vendas')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Painel\PainelVendasController::class, 'index']);
+    Route::post('/ads', [\App\Http\Controllers\Painel\PainelVendasController::class, 'salvarAds'])->name('.ads.salvar');
+    Route::delete('/ads/{custoAds}', [\App\Http\Controllers\Painel\PainelVendasController::class, 'excluirAds'])->name('.ads.excluir');
+});

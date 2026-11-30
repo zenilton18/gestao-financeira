@@ -59,53 +59,11 @@ class MercadoLivreApiService
         array $query = [],
         array $headers = []
     ): Response {
-        $tentativas = 0;
-        $maxTentativas = 5;
-
-        while (true) {
-            $tentativas++;
-
-            $response = Http::withToken($accessToken)
-                ->acceptJson()
-                ->withHeaders($headers)
-                ->timeout(60)
-                ->get(
-                    $this->baseUrl . $endpoint,
-                    $query
-                );
-
-            if ($response->status() !== 429) {
-                return $response;
-            }
-
-            if ($tentativas >= $maxTentativas) {
-                return $response;
-            }
-
-            $retryAfter = (int) $response->header('Retry-After', 0);
-
-            if ($retryAfter <= 0) {
-                $retryAfter = min(
-                    2 ** $tentativas,
-                    15
-                );
-            }
-
-            $jitter = random_int(100, 500);
-
-            Log::warning(
-                '[Mercado Livre API] Rate limit 429. Aguardando antes de tentar novamente.',
-                [
-                    'endpoint' => $endpoint,
-                    'tentativa' => $tentativas,
-                    'aguardando_segundos' => $retryAfter,
-                ]
-            );
-
-            usleep(
-                ($retryAfter * 1000000) + ($jitter * 1000)
-            );
-        }
+        return Http::withToken($accessToken)
+            ->acceptJson()
+            ->withHeaders($headers)
+            ->timeout(20)
+            ->get($this->baseUrl . $endpoint, $query);
     }
 
     protected function processResponse(
@@ -115,15 +73,12 @@ class MercadoLivreApiService
         if (!$response->successful()) {
             $body = $response->json();
 
-            Log::error(
-                '[Mercado Livre API] Erro na requisição.',
-                [
-                    'endpoint' => $endpoint,
-                    'status' => $response->status(),
-                    'response' => $body,
-                    'body' => $response->body(),
-                ]
-            );
+            Log::error('[Mercado Livre API] Erro na requisição.', [
+                'endpoint' => $endpoint,
+                'status' => $response->status(),
+                'response' => $body,
+                'body' => $response->body(),
+            ]);
 
             $message = data_get(
                 $body,
@@ -133,18 +88,25 @@ class MercadoLivreApiService
 
             if ($response->status() === 403) {
                 throw new RuntimeException(
-                    'Mercado Livre recusou a requisição (403): ' . $message
+                    'Mercado Livre recusou a requisição (403): ' . $message,
+                    403
                 );
             }
 
             if ($response->status() === 429) {
+                $retryAfter = $response->header('Retry-After');
+
                 throw new RuntimeException(
-                    'Mercado Livre limitou as requisições (429): ' . $message
+                    'Mercado Livre limitou as requisições (429): '
+                    . $message
+                    . ($retryAfter ? ' Tente novamente após ' . $retryAfter . ' segundos.' : ''),
+                    429
                 );
             }
 
             throw new RuntimeException(
-                'Erro na API do Mercado Livre: ' . $message
+                'Erro na API do Mercado Livre: ' . $message,
+                $response->status()
             );
         }
 

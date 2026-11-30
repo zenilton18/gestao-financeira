@@ -324,38 +324,52 @@ private function salvarProduto(array $produto)
             compact('produto')
         );
     }
-    public function atualizar(Request $request, $id)
-    {
-        $produto = Product::findOrFail($id);
+   
+public function atualizar(Request $request, $id)
+{
+    $produto = Product::findOrFail($id);
 
-        // 1. Atualiza os dados principais do produto
-        $produto->update([
-            'preco_custo' => $request->preco_custo,
-            'preco_venda' => $request->preco_venda,
-            'codigo_interno' => $request->codigo_interno,
-            'codigo_barras' => $request->codigo_barras,
-            'estoque_minimo' => $request->estoque_minimo,
-            'localizacao' => $request->localizacao,
-            'observacoes' => $request->observacoes,
-        ]);
+    $dados = $request->validate([
+        'sku' => ['nullable', 'string', 'max:255'],
+        'preco_custo' => ['nullable', 'numeric', 'min:0'],
+        'preco_venda' => ['nullable', 'numeric', 'min:0'],
+        'estoque_minimo' => ['nullable', 'integer', 'min:0'],
+        'codigo_interno' => ['nullable', 'string', 'max:255'],
+        'codigo_barras' => ['nullable', 'string', 'max:255'],
+        'localizacao' => ['nullable', 'string', 'max:255'],
+        'observacoes' => ['nullable', 'string'],
+        'variacoes' => ['nullable', 'array'],
+        'variacoes.*.id' => ['required', 'integer'],
+        'variacoes.*.sku' => ['nullable', 'string', 'max:255'],
+        'variacoes.*.custo' => ['nullable', 'numeric', 'min:0'],
+    ]);
 
-        // 2. Atualiza o custo de cada variação enviada no formulário
-        if ($request->has('variacoes')) {
-            foreach ($request->input('variacoes') as $dadosVariacao) {
-                $variacao = \App\Models\ProductVariation::where('id', $dadosVariacao['id'])
-                    ->where('product_id', $produto->id)
-                    ->first();
+    $produto->update([
+        'sku' => $dados['sku'] ?? null,
+        'preco_custo' => $dados['preco_custo'] ?? 0,
+        'preco_venda' => $dados['preco_venda'] ?? 0,
+        'estoque_minimo' => $dados['estoque_minimo'] ?? 0,
+        'codigo_interno' => $dados['codigo_interno'] ?? null,
+        'codigo_barras' => $dados['codigo_barras'] ?? null,
+        'localizacao' => $dados['localizacao'] ?? null,
+        'observacoes' => $dados['observacoes'] ?? null,
+    ]);
 
-                if ($variacao) {
-                    $variacao->update([
-                        'custo' => $dadosVariacao['custo'] ?? 0
-                    ]);
-                }
-            }
+    foreach ($dados['variacoes'] ?? [] as $dadosVariacao) {
+        $variacao = ProductVariation::where('id', $dadosVariacao['id'])
+            ->where('product_id', $produto->id)
+            ->first();
+
+        if ($variacao) {
+            $variacao->update([
+                'sku' => $dadosVariacao['sku'] ?? null,
+                'custo' => $dadosVariacao['custo'] ?? 0,
+            ]);
         }
-
-        return redirect()
-            ->route('shopee.produtos.editar', $produto->id)
-            ->with('success', 'Produto atualizado com sucesso');
     }
+
+    return redirect()
+        ->route('shopee.produtos.editar', $produto->id)
+        ->with('success', 'Produto atualizado com sucesso.');
+}
 }

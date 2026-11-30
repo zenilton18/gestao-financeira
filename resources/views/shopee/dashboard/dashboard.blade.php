@@ -56,6 +56,16 @@
               method="GET"
               class="d-flex gap-2 align-items-center">
 
+            <select name="loja" class="form-select">
+                <option value="">Todas as lojas ML</option>
+                @foreach($conexoesMercadoLivre as $conexao)
+                    <option value="{{ $conexao->id }}"
+                        {{ (string) request('loja') === (string) $conexao->id ? 'selected' : '' }}>
+                        {{ $conexao->nickname ?: $conexao->mercadolivre_user_id }}
+                    </option>
+                @endforeach
+            </select>
+
             <select name="marketplace" class="form-select">
                 <option value="" {{ request('marketplace') == '' ? 'selected' : '' }}>Todos</option>
                 <option value="shopee" {{ request('marketplace') == 'shopee' ? 'selected' : '' }}>Shopee</option>
