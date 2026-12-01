@@ -33,7 +33,8 @@
         <div>
             <h1 class="h3 mb-1">Painel de vendas</h1>
             <p class="text-muted mb-0">{{ $inicio->format('d/m/Y') }} a {{ $fim->format('d/m/Y') }}
-                · {{ $lojaId ? $lojas->firstWhere('id', $lojaId)?->nome : 'todas as contas' }}</p>
+                · {{ $lojaId ? $lojas->firstWhere('id', $lojaId)?->nome : 'todas as contas' }}
+                · {{ $marketplace ? $marketplaces[$marketplace] : 'todos os marketplaces' }}</p>
         </div>
     </div>
 
@@ -70,6 +71,15 @@
             </select>
         </div>
         <div>
+            <label class="form-label small text-muted mb-1">Marketplace</label>
+            <select name="marketplace" class="form-select form-select-sm">
+                <option value="">Todos</option>
+                @foreach ($marketplaces as $valor => $texto)
+                    <option value="{{ $valor }}" @selected($marketplace === $valor)>{{ $texto }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
             <label class="form-label small text-muted mb-1">Situação</label>
             <select name="status" class="form-select form-select-sm">
                 <option value="">Todas</option>
@@ -101,6 +111,11 @@
                 <div class="d-flex justify-content-between small tabular"><span class="text-muted">Valor a liquidar</span><span>{{ $dinheiro($i['liquidar']) }}</span></div>
                 <div class="d-flex justify-content-between small tabular"><span class="text-muted">(−) Custo dos produtos</span><span>{{ $dinheiro($i['custo']) }}</span></div>
                 <div class="d-flex justify-content-between small tabular"><span class="text-muted">(−) Ads</span><span>{{ $dinheiro($i['ads']) }}</span></div>
+                @foreach ($adsPorMarketplace as $mk => $valorAds)
+                    <div class="d-flex justify-content-between small tabular text-muted ps-3">
+                        <span>· {{ $marketplaces[$mk] ?? 'Geral' }}</span><span>{{ $dinheiro($valorAds) }}</span>
+                    </div>
+                @endforeach
             </div>
         </div>
         <div class="col-lg-8">
@@ -175,7 +190,21 @@
         {{-- Custos de ads --}}
         <div class="col-xl-5">
             <div class="bloco p-3 h-100">
-                <strong class="d-block mb-3"><i class="bi bi-megaphone"></i> Custo de ads</strong>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <strong><i class="bi bi-megaphone"></i> Custo de ads</strong>
+                    <form method="POST" action="{{ route('painel.vendas.ads.mercadolivre') }}"
+                          onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').innerText = 'Buscando…';">
+                        @csrf
+                        <input type="hidden" name="inicio" value="{{ $inicio->toDateString() }}">
+                        <input type="hidden" name="fim" value="{{ $fim->toDateString() }}">
+                        <button class="btn btn-outline-warning btn-sm" title="Busca na API do Mercado Livre o gasto com ads deste período e grava no sistema">
+                            <i class="bi bi-arrow-repeat"></i> Atualizar ads do Mercado Livre
+                        </button>
+                    </form>
+                </div>
+                @error('ads')
+                    <div class="alert alert-danger py-1 small">{{ $message }}</div>
+                @enderror
                 <form method="POST" action="{{ route('painel.vendas.ads.salvar') }}" class="row g-2 mb-3">
                     @csrf
                     <div class="col-6">
@@ -186,6 +215,14 @@
                             <option value="">Geral (sem conta)</option>
                             @foreach ($lojas as $loja)
                                 <option value="{{ $loja->id }}" @selected(old('loja_id', $lojaId) == $loja->id)>{{ $loja->nome }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <select name="marketplace" class="form-select form-select-sm">
+                            <option value="">Marketplace: geral</option>
+                            @foreach ($marketplaces as $valor => $texto)
+                                <option value="{{ $valor }}" @selected(old('marketplace', $marketplace) === $valor)>{{ $texto }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -206,7 +243,14 @@
                             @forelse ($ads as $item)
                                 <tr>
                                     <td class="text-nowrap">{{ $item->data->format('d/m') }}</td>
-                                    <td>{{ $item->loja?->nome ?? 'Geral' }}<div class="text-muted">{{ $item->descricao }}</div></td>
+                                    <td>
+                                        {{ $item->loja?->nome ?? 'Geral' }}
+                                        · {{ $marketplaces[$item->marketplace] ?? 'geral' }}
+                                        @if ($item->origem === 'api')
+                                            <span class="badge text-bg-light border" title="Buscado na API">API</span>
+                                        @endif
+                                        <div class="text-muted">{{ $item->descricao }}</div>
+                                    </td>
                                     <td class="text-end text-nowrap tabular">{{ $dinheiro($item->valor) }}</td>
                                     <td class="text-end">
                                         <form method="POST" action="{{ route('painel.vendas.ads.excluir', $item) }}"

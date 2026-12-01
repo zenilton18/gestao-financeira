@@ -17,17 +17,21 @@ class PainelVendasController extends Controller
         [$inicio, $fim] = $this->periodo($requisicao);
         $lojaId = $requisicao->integer('loja_id') ?: null;
         $status = in_array($requisicao->query('status'), ['liquidado', 'a_liberar'], true) ? $requisicao->query('status') : null;
+        $marketplace = array_key_exists((string) $requisicao->query('marketplace'), CustoAds::MARKETPLACES) ? $requisicao->query('marketplace') : null;
 
         $pedidos = PedidoMarketplace::query()
             ->whereBetween('data_pedido', [$inicio->toDateString(), $fim->toDateString()])
             ->when($lojaId, fn ($consulta) => $consulta->where('loja_id', $lojaId))
             ->when($status, fn ($consulta) => $consulta->where('status', $status))
-            ->get(['id', 'loja_id', 'status', 'data_pedido', 'quantidade', 'valor_bruto', 'valor_venda', 'valor_liquidar', 'custo_total', 'lucro', 'pedido_completo']);
+            ->when($marketplace, fn ($consulta) => $consulta->where('marketplace', $marketplace))
+            ->get(['id', 'loja_id', 'marketplace', 'status', 'data_pedido', 'quantidade', 'valor_bruto', 'valor_venda', 'valor_liquidar', 'custo_total', 'lucro', 'pedido_completo']);
 
+        // com filtro de marketplace, só entram os ads daquele marketplace (os "gerais" ficam de fora)
         $ads = CustoAds::query()
             ->with('loja')
             ->whereBetween('data', [$inicio->toDateString(), $fim->toDateString()])
             ->when($lojaId, fn ($consulta) => $consulta->where('loja_id', $lojaId))
+            ->when($marketplace, fn ($consulta) => $consulta->where('marketplace', $marketplace))
             ->orderByDesc('data')
             ->get();
 
@@ -38,6 +42,9 @@ class PainelVendasController extends Controller
             'fim' => $fim,
             'lojaId' => $lojaId,
             'status' => $status,
+            'marketplace' => $marketplace,
+            'marketplaces' => CustoAds::MARKETPLACES,
+            'adsPorMarketplace' => $ads->groupBy(fn ($a) => $a->marketplace ?? 'geral')->map(fn ($g) => round((float) $g->sum('valor'), 2)),
             'lojas' => $lojas,
             'ads' => $ads,
             'indicadores' => $this->indicadores($pedidos, (float) $ads->sum('valor')),
@@ -52,6 +59,7 @@ class PainelVendasController extends Controller
         $dados = $requisicao->validate([
             'data' => ['required', 'date'],
             'loja_id' => ['nullable', 'exists:lojas,id'],
+            'marketplace' => ['nullable', 'in:' . implode(',', array_keys(CustoAds::MARKETPLACES))],
             'valor' => ['required', 'numeric', 'min:0.01'],
             'descricao' => ['nullable', 'string', 'max:150'],
         ], [
@@ -59,9 +67,41 @@ class PainelVendasController extends Controller
             'valor.min' => 'O valor precisa ser maior que zero.',
         ]);
 
-        CustoAds::create($dados);
+        CustoAds::create($dados + ['origem' => 'manual']);
 
         return back()->with('sucesso', 'Custo de ads lançado.');
+    }
+
+    /** Botão "Atualizar ads do Mercado Livre": busca na API só quando clicado. */
+    public function atualizarAdsMercadoLivre(Request $requisicao, \App\Services\MercadoLivre\ImportadorAdsMercadoLivre $importador)
+    {
+        set_time_limit(120);
+
+        $dados = $requisicao->validate([
+            'inicio' => ['required', 'date'],
+            'fim' => ['required', 'date', 'after_or_equal:inicio'],
+        ]);
+
+        $inicio = Carbon::parse($dados['inicio'])->startOfDay();
+        $fim = Carbon::parse($dados['fim'])->min(Carbon::today());
+
+        $limite = Carbon::today()->subDays(\App\Services\MercadoLivre\ImportadorAdsMercadoLivre::DIAS_DISPONIVEIS - 1);
+        if ($fim->lt($limite)) {
+            return back()->withErrors(['ads' => 'O Mercado Livre só guarda ads dos últimos 90 dias (desde ' . $limite->format('d/m/Y') . ').']);
+        }
+        $inicio = $inicio->max($limite);
+
+        $resumo = [];
+        foreach (\App\Models\MercadoLivreConnection::where('active', true)->get() as $conexao) {
+            try {
+                $r = $importador->importar($conexao, $inicio, $fim);
+                $resumo[] = "{$conexao->nickname}: R$ " . number_format($r['total'], 2, ',', '.');
+            } catch (\Throwable $erro) {
+                $resumo[] = "{$conexao->nickname}: erro ({$erro->getMessage()})";
+            }
+        }
+
+        return back()->with('sucesso', 'Ads do Mercado Livre atualizados de ' . $inicio->format('d/m') . ' a ' . $fim->format('d/m') . ' — ' . implode(' · ', $resumo));
     }
 
     public function excluirAds(CustoAds $custoAds)

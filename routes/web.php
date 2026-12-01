@@ -344,6 +344,10 @@ Route::middleware('auth')->prefix('catalogo')->name('catalogo.')->group(function
         ->name('produtos.atualizar');
     Route::post('/pedidos/recalcular', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'recalcularPedidos'])
         ->name('pedidos.recalcular');
+    Route::get('/produtos/{produto}/juntar', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'juntarFormulario'])
+        ->name('produtos.juntar');
+    Route::post('/produtos/{produto}/juntar', [\App\Http\Controllers\Catalogo\ProdutoController::class, 'juntar'])
+        ->name('produtos.juntar.salvar');
 });
 
 /*
@@ -362,5 +366,6 @@ Route::middleware('auth')->get('/vendas/pedidos', [\App\Http\Controllers\Vendas\
 Route::middleware('auth')->prefix('painel-vendas')->name('painel.vendas')->group(function () {
     Route::get('/', [\App\Http\Controllers\Painel\PainelVendasController::class, 'index']);
     Route::post('/ads', [\App\Http\Controllers\Painel\PainelVendasController::class, 'salvarAds'])->name('.ads.salvar');
+    Route::post('/ads/mercadolivre', [\App\Http\Controllers\Painel\PainelVendasController::class, 'atualizarAdsMercadoLivre'])->name('.ads.mercadolivre');
     Route::delete('/ads/{custoAds}', [\App\Http\Controllers\Painel\PainelVendasController::class, 'excluirAds'])->name('.ads.excluir');
 });

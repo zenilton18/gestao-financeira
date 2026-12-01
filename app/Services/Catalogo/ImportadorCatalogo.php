@@ -71,25 +71,32 @@ class ImportadorCatalogo
 
         if ($skuVendedor === null) {
             $this->resultado['sem_sku_vendedor']++;
-        } elseif ($variacao = CatalogoVariacao::where('sku', $skuVendedor)->first()) {
-            return $variacao;
         }
 
+        // 1º o vínculo que já existe: respeita junções feitas à mão em "Juntar com…"
         $vinculo = CatalogoVinculo::with('variacao')
             ->where('loja_id', $loja->id)
             ->where('sku_marketplace', $linha['sku_externo'])
             ->first();
 
-        if (!$vinculo) {
-            return null;
+        if ($vinculo) {
+            // variação ainda sem SKU (criada pelos pedidos): junta com a que tem o mesmo SKU,
+            // ou passa a usar o SKU do vendedor. Variação que já tem SKU próprio não é tocada.
+            if ($skuVendedor !== null && $vinculo->variacao->sku === null) {
+                $mesmoSku = CatalogoVariacao::where('sku', $skuVendedor)->first();
+
+                if ($mesmoSku) {
+                    return $mesmoSku;
+                }
+
+                $vinculo->variacao->update(['sku' => $skuVendedor]);
+            }
+
+            return $vinculo->variacao;
         }
 
-        // variação criada antes pelos pedidos: passa a usar o SKU do vendedor
-        if ($skuVendedor !== null && $vinculo->variacao->sku !== $skuVendedor) {
-            $vinculo->variacao->update(['sku' => $skuVendedor]);
-        }
-
-        return $vinculo->variacao;
+        // 2º anúncio novo nesta conta: junta com a variação que já tem o mesmo SKU do vendedor
+        return $skuVendedor !== null ? CatalogoVariacao::where('sku', $skuVendedor)->first() : null;
     }
 
     private function criarVariacao(array $linha): CatalogoVariacao

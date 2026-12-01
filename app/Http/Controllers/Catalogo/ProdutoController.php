@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CatalogoProduto;
 use App\Models\PedidoMarketplace;
 use App\Services\Catalogo\CalculadoraLucro;
+use App\Services\Catalogo\JuntadorCatalogo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
@@ -58,6 +59,49 @@ class ProdutoController extends Controller
         }
 
         return back()->with('sucesso', "Produto \"{$produto->nome}\" salvo.");
+    }
+
+    /** Tela "Juntar com…": escolhe o produto que fica e o par de cada variação. */
+    public function juntarFormulario(Request $requisicao, CatalogoProduto $produto, JuntadorCatalogo $juntador)
+    {
+        $produto->load('variacoes.vinculos.loja');
+
+        $destino = $requisicao->filled('destino')
+            ? CatalogoProduto::with('variacoes.vinculos.loja')->whereKeyNot($produto->id)->find($requisicao->integer('destino'))
+            : null;
+
+        return view('catalogo.juntar', [
+            'produto' => $produto,
+            'destino' => $destino,
+            'pares' => $destino ? $juntador->sugerirPares($produto, $destino) : [],
+            'opcoes' => CatalogoProduto::whereKeyNot($produto->id)->orderBy('nome')->get(['id', 'nome']),
+        ]);
+    }
+
+    public function juntar(Request $requisicao, CatalogoProduto $produto, JuntadorCatalogo $juntador)
+    {
+        $dados = $requisicao->validate([
+            'destino' => ['required', 'integer', 'exists:catalogo_produtos,id'],
+            'pares' => ['array'],
+            'pares.*' => ['nullable', 'integer'],
+        ]);
+
+        $destino = CatalogoProduto::findOrFail($dados['destino']);
+
+        try {
+            $resultado = $juntador->juntarProduto($produto, $destino, $dados['pares'] ?? []);
+        } catch (\InvalidArgumentException $erro) {
+            return back()->withErrors(['destino' => $erro->getMessage()]);
+        }
+
+        return redirect()->route('catalogo.produtos', ['busca' => $destino->nome])->with('sucesso', sprintf(
+            '"%s" foi juntado em "%s": %d variação(ões) juntada(s), %d movida(s) como nova(s). %d pedido(s) sem custo recalculado(s).',
+            $produto->nome,
+            $destino->nome,
+            $resultado['juntadas'],
+            $resultado['movidas'],
+            $resultado['pedidos_recalculados'],
+        ));
     }
 
     /** Calcula o custo só dos pedidos que ficaram sem custo; os demais não mudam. */

@@ -24,6 +24,7 @@ class PedidosController extends Controller
             'fim' => $this->data($requisicao->query('fim')) ?? Carbon::today(),
             'loja_id' => $requisicao->integer('loja_id') ?: null,
             'status' => in_array($requisicao->query('status'), ['liquidado', 'a_liberar'], true) ? $requisicao->query('status') : null,
+            'marketplace' => array_key_exists((string) $requisicao->query('marketplace'), \App\Models\CustoAds::MARKETPLACES) ? $requisicao->query('marketplace') : null,
             'busca' => trim((string) $requisicao->query('busca')),
             'sem_custo' => $requisicao->boolean('sem_custo'),
             'ordem' => array_key_exists($requisicao->query('ordem'), self::ORDENACOES) ? $requisicao->query('ordem') : 'recentes',
@@ -33,6 +34,7 @@ class PedidosController extends Controller
             ->whereBetween('data_pedido', [$filtros['inicio']->toDateString(), $filtros['fim']->toDateString()])
             ->when($filtros['loja_id'], fn ($c) => $c->where('loja_id', $filtros['loja_id']))
             ->when($filtros['status'], fn ($c) => $c->where('status', $filtros['status']))
+            ->when($filtros['marketplace'], fn ($c) => $c->where('marketplace', $filtros['marketplace']))
             ->when($filtros['sem_custo'], fn ($c) => $c->whereNull('custo_total'))
             ->when($filtros['busca'] !== '', fn ($c) => $c->where(fn ($q) => $q
                 ->where('identificador_pedido', 'like', "%{$filtros['busca']}%")
@@ -63,6 +65,7 @@ class PedidosController extends Controller
             'filtros' => $filtros,
             'lojas' => Loja::orderBy('nome')->get(),
             'ordenacoes' => self::ORDENACOES,
+            'marketplaces' => \App\Models\CustoAds::MARKETPLACES,
         ]);
     }
 

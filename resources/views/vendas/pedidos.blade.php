@@ -57,6 +57,15 @@
             </select>
         </div>
         <div>
+            <label class="form-label small text-muted mb-1">Marketplace</label>
+            <select name="marketplace" class="form-select form-select-sm">
+                <option value="">Todos</option>
+                @foreach ($marketplaces as $valor => $texto)
+                    <option value="{{ $valor }}" @selected($filtros['marketplace'] === $valor)>{{ $texto }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div>
             <label class="form-label small text-muted mb-1">Situação</label>
             <select name="status" class="form-select form-select-sm">
                 <option value="">Todas</option>
@@ -134,7 +143,7 @@
                                 <div class="fw-semibold">{{ $pedido->data_pedido?->format('d/m/Y') }}</div>
                                 <div class="text-muted">{{ $pedido->identificador_pedido }}</div>
                                 <div>
-                                    <span class="text-muted">{{ $pedido->loja?->nome }}</span> ·
+                                    <span class="text-muted">{{ $pedido->loja?->nome }} · {{ $marketplaces[$pedido->marketplace] ?? $pedido->marketplace }}</span> ·
                                     @if ($pedido->status === 'liquidado')
                                         <span class="text-success"><i class="bi bi-check2"></i> recebido</span>
                                     @else

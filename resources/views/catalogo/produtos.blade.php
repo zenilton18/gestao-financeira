@@ -101,7 +101,11 @@
                             </tbody>
                         </table>
 
-                        <div class="text-end">
+                        <div class="d-flex justify-content-end gap-2">
+                            <a href="{{ route('catalogo.produtos.juntar', $produto) }}" class="btn btn-outline-secondary btn-sm"
+                               title="Este produto é o mesmo que outro? Junte os dois">
+                                <i class="bi bi-intersect"></i> Juntar com…
+                            </a>
                             <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-save"></i> Salvar</button>
                         </div>
                     </div>

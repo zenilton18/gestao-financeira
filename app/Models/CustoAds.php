@@ -9,7 +9,9 @@ class CustoAds extends Model
 {
     protected $table = 'custos_ads';
 
-    protected $fillable = ['loja_id', 'data', 'valor', 'descricao'];
+    protected $fillable = ['loja_id', 'marketplace', 'data', 'valor', 'descricao', 'origem'];
+
+    public const MARKETPLACES = ['tiktok' => 'TikTok', 'mercadolivre' => 'Mercado Livre', 'shopee' => 'Shopee'];
 
     protected function casts(): array
     {
