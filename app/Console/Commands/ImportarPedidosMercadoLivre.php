@@ -34,7 +34,7 @@ class ImportarPedidosMercadoLivre extends Command
             $this->info("Conta {$loja->nome}");
 
             if ($this->option('a-liberar')) {
-                $ids = PedidoMarketplace::where('loja_id', $loja->id)->where('status', 'a_liberar')->pluck('identificador_pedido');
+                $ids = PedidoMarketplace::where('marketplace', 'mercadolivre')->where('loja_id', $loja->id)->where('status', 'a_liberar')->pluck('identificador_pedido');
                 $contagem = ['salvo' => 0, 'removido' => 0, 'ignorado' => 0, 'erro' => 0];
 
                 foreach ($ids as $id) {
