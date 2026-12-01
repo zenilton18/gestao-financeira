@@ -2,6 +2,7 @@
 
 namespace App\Services\TikTokShop;
 
+use App\Models\CatalogoProduto;
 use App\Models\CatalogoVinculo;
 use App\Models\Loja;
 use App\Models\PedidoMarketplace;
@@ -39,6 +40,8 @@ class ImportadorPedidosTikTok
         );
 
         // Produtos não são mais criados aqui: vêm da importação de produtos (pelo SKU do vendedor).
+        // Se o produto já existe no catálogo (ex.: veio da outra conta), liga pelo nome.
+        $resultado['vinculados_pelo_nome'] = $this->vincularPeloNome($linhasDePedido, $loja);
         $resultado['produtos_nao_vinculados'] = $this->produtosNaoVinculados($linhasDePedido, $loja);
 
         DB::transaction(function () use ($linhasDePedido, $loja, &$resultado) {
@@ -53,6 +56,51 @@ class ImportadorPedidosTikTok
         });
 
         return $resultado;
+    }
+
+    /**
+     * Liga SKUs sem vínculo a uma variação já existente no catálogo, quando o nome do produto
+     * e o da variação batem (nome ou SKU do vendedor da variação). Só liga se houver uma única opção.
+     */
+    public function vincularPeloNome(array $linhas, Loja $loja): int
+    {
+        $normalizar = fn (?string $texto) => preg_replace('/\s+/', ' ', mb_strtolower(trim((string) $texto)));
+        $catalogo = null;
+        $ligados = 0;
+
+        foreach ($linhas as $linha) {
+            $sku = (string) ($linha['sku_id'] ?? '');
+
+            if ($sku === '' || CatalogoVinculo::where('loja_id', $loja->id)->where('sku_marketplace', $sku)->exists()) {
+                continue;
+            }
+
+            $catalogo ??= CatalogoProduto::with('variacoes')->get();
+            $produtos = $catalogo->filter(fn ($produto) => $normalizar($produto->nome) === $normalizar($linha['produto'] ?? ''));
+
+            if ($produtos->count() !== 1) {
+                continue;
+            }
+
+            $variacoes = $produtos->first()->variacoes;
+            $variacao = $normalizar($linha['variacao'] ?? '');
+            $opcoes = $variacoes->filter(fn ($v) => in_array($variacao, [$normalizar($v->nome), $normalizar($v->sku)], true));
+
+            if ($opcoes->isEmpty() && $variacoes->count() === 1 && in_array($variacao, ['', 'padrão', 'padrao'], true)) {
+                $opcoes = $variacoes;
+            }
+
+            if ($opcoes->count() === 1) {
+                CatalogoVinculo::create([
+                    'loja_id' => $loja->id,
+                    'sku_marketplace' => $sku,
+                    'catalogo_variacao_id' => $opcoes->first()->id,
+                ]);
+                $ligados++;
+            }
+        }
+
+        return $ligados;
     }
 
     /** Lista "produto — variação" dos SKUs da planilha que esta loja ainda não tem no catálogo. */
