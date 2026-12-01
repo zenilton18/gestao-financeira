@@ -101,7 +101,14 @@ class PainelVendasController extends Controller
             }
         }
 
-        return back()->with('sucesso', 'Ads do Mercado Livre atualizados de ' . $inicio->format('d/m') . ' a ' . $fim->format('d/m') . ' — ' . implode(' · ', $resumo));
+        try {
+            $r = app(\App\Services\Vendas\Shopee\ImportadorAdsShopee::class)->importar(Carbon::parse($dados['inicio']), $fim);
+            $resumo[] = 'Shopee: R$ ' . number_format($r['total'], 2, ',', '.');
+        } catch (\Throwable $erro) {
+            $resumo[] = "Shopee: erro ({$erro->getMessage()})";
+        }
+
+        return back()->with('sucesso', 'Ads atualizados de ' . $inicio->format('d/m') . ' a ' . $fim->format('d/m') . ' — ' . implode(' · ', $resumo));
     }
 
     public function excluirAds(CustoAds $custoAds)

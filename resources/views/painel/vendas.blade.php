@@ -197,8 +197,8 @@
                         @csrf
                         <input type="hidden" name="inicio" value="{{ $inicio->toDateString() }}">
                         <input type="hidden" name="fim" value="{{ $fim->toDateString() }}">
-                        <button class="btn btn-outline-warning btn-sm" title="Busca na API do Mercado Livre o gasto com ads deste período e grava no sistema">
-                            <i class="bi bi-arrow-repeat"></i> Atualizar ads do Mercado Livre
+                        <button class="btn btn-outline-warning btn-sm" title="Busca no Mercado Livre e na Shopee o gasto com ads deste período e grava no sistema">
+                            <i class="bi bi-arrow-repeat"></i> Atualizar ads (ML e Shopee)
                         </button>
                     </form>
                 </div>
