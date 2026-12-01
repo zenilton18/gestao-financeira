@@ -158,6 +158,9 @@ class PainelVendasController extends Controller
             'itens' => (int) $pedidos->sum('quantidade'),
             'bruto' => (float) $pedidos->sum('valor_bruto'),
             'liquidar' => $aLiquidar,
+            // para o resumo do lucro fechar a conta: só os pedidos que já têm custo
+            'liquidar_com_custo' => (float) $comCusto->sum('valor_liquidar'),
+            'liquidar_sem_custo' => (float) $pedidos->whereNull('lucro')->sum('valor_liquidar'),
             'recebido' => (float) $pedidos->where('status', 'liquidado')->sum('valor_liquidar'),
             'a_receber' => (float) $pedidos->where('status', '!=', 'liquidado')->sum('valor_liquidar'),
             'pedidos_recebidos' => $pedidos->where('status', 'liquidado')->count(),
@@ -168,7 +171,7 @@ class PainelVendasController extends Controller
             // margem sobre o preço de venda dos pedidos que já têm custo
             'margem' => ($vendaComCusto = (float) $comCusto->sum('valor_venda')) > 0 ? $lucroLiquido / $vendaComCusto * 100 : 0,
             'venda' => (float) $pedidos->sum('valor_venda'),
-            'ticket' => $pedidos->count() ? $aLiquidar / $pedidos->count() : 0,
+            'ticket' => $pedidos->count() ? (float) $pedidos->sum('valor_venda') / $pedidos->count() : 0,
             'sem_custo' => $pedidos->whereNull('lucro')->count(),
         ];
     }

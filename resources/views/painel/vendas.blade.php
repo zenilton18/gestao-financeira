@@ -108,7 +108,7 @@
                     Margem {{ number_format($i['margem'], 1, ',', '.') }}% sobre o preço de venda
                 </div>
                 <hr class="my-3">
-                <div class="d-flex justify-content-between small tabular"><span class="text-muted">Valor a liquidar</span><span>{{ $dinheiro($i['liquidar']) }}</span></div>
+                <div class="d-flex justify-content-between small tabular"><span class="text-muted">Valor a liquidar{{ $i['sem_custo'] ? ' (pedidos com custo)' : '' }}</span><span>{{ $dinheiro($i['liquidar_com_custo']) }}</span></div>
                 <div class="d-flex justify-content-between small tabular"><span class="text-muted">(−) Custo dos produtos</span><span>{{ $dinheiro($i['custo']) }}</span></div>
                 <div class="d-flex justify-content-between small tabular"><span class="text-muted">(−) Ads</span><span>{{ $dinheiro($i['ads']) }}</span></div>
                 @foreach ($adsPorMarketplace as $mk => $valorAds)
@@ -116,6 +116,11 @@
                         <span>· {{ $marketplaces[$mk] ?? 'Geral' }}</span><span>{{ $dinheiro($valorAds) }}</span>
                     </div>
                 @endforeach
+                @if ($i['sem_custo'])
+                    <div class="d-flex justify-content-between small tabular text-warning-emphasis mt-2">
+                        <span>Fora da conta: {{ $i['sem_custo'] }} pedido(s) sem custo</span><span>{{ $dinheiro($i['liquidar_sem_custo']) }}</span>
+                    </div>
+                @endif
             </div>
         </div>
         <div class="col-lg-8">
@@ -123,7 +128,7 @@
                 @foreach ([
                     ['Vendas', $dinheiro($i['venda']), 'preço de venda, já sem seus cupons'],
                     ['Já recebido', $dinheiro($i['recebido']), $i['pedidos_recebidos'] . ' pedido(s) liquidado(s)'],
-                    ['A receber', $dinheiro($i['a_receber']), 'estimativa do TikTok (a liberar)'],
+                    ['A receber', $dinheiro($i['a_receber']), 'pedidos ainda a liberar'],
                     ['Pedidos', number_format($i['pedidos'], 0, ',', '.'), $i['itens'] . ' itens · ticket ' . $dinheiro($i['ticket'])],
                     ['Custo dos produtos', $dinheiro($i['custo']), 'congelado na importação'],
                     ['Investido em ads', $dinheiro($i['ads']), 'lançado neste período'],
