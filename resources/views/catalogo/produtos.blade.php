@@ -1,16 +1,32 @@
 @extends('layouts.app')
 
 @section('content')
+@include('catalogo.partials.estilo-marketplace')
 <div class="container-fluid py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
         <div>
             <h1 class="h3 mb-1">Produtos</h1>
-            <p class="text-muted mb-0">Cadastrados automaticamente ao importar pedidos. Preencha a foto e o custo.</p>
+            <p class="text-muted mb-0">Vêm da importação de produtos de cada marketplace. Preencha a foto e o custo.</p>
         </div>
         <form method="GET" class="d-flex gap-2">
+            <input type="hidden" name="filtro" value="{{ $filtro }}">
             <input type="search" name="busca" value="{{ $busca }}" class="form-control" placeholder="Buscar produto">
             <button class="btn btn-outline-secondary"><i class="bi bi-search"></i></button>
         </form>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <a href="{{ route('catalogo.produtos', array_filter(['busca' => $busca])) }}"
+           class="btn btn-sm rounded-pill {{ $filtro === 'todos' ? 'btn-dark' : 'btn-outline-secondary' }}">Todos</a>
+        @if ($busca !== '')
+            <a href="{{ route('catalogo.produtos', array_filter(['filtro' => $filtro === 'sem_custo' ? 'sem_custo' : null])) }}"
+               class="btn btn-sm rounded-pill btn-light border">busca: "{{ $busca }}" <i class="bi bi-x"></i></a>
+        @endif
+        <a href="{{ route('catalogo.produtos', array_filter(['busca' => $busca, 'filtro' => 'sem_custo'])) }}"
+           class="btn btn-sm rounded-pill {{ $filtro === 'sem_custo' ? 'btn-warning' : 'btn-outline-warning' }}">
+            <i class="bi bi-exclamation-triangle"></i> Sem custo
+            <span class="badge text-bg-light ms-1">{{ $produtosSemCusto }}</span>
+        </a>
     </div>
 
     @if (session('sucesso'))
@@ -77,24 +93,23 @@
                             <thead class="table-light">
                                 <tr>
                                     <th>Variação</th>
-                                    <th>SKU do vendedor</th>
-                                    <th class="text-center">Lojas</th>
+                                    <th class="d-none d-md-table-cell">SKU do vendedor</th>
+                                    <th>Onde vende</th>
                                     <th style="width:160px">Custo (R$)</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach ($produto->variacoes as $variacao)
-                                    <tr>
+                                    <tr class="{{ $variacao->semCusto() ? 'table-warning' : '' }}">
                                         <td>{{ $variacao->nome }}</td>
-                                        <td class="small">{{ $variacao->sku ?? '—' }}</td>
-                                        <td class="text-center small text-muted"
-                                            title="{{ $variacao->vinculos->map(fn ($v) => $v->loja->nome)->unique()->join(', ') }}">
-                                            {{ $variacao->vinculos->count() }}
+                                        <td class="small d-none d-md-table-cell">{{ $variacao->sku ?? '—' }}</td>
+                                        <td>
+                                            @include('catalogo.partials.selos', ['itens' => $variacao->vinculos->map(fn ($v) => ['marketplace' => $v->marketplace, 'texto' => $v->loja?->nome . ' · ' . $v->nomeMarketplace()])->unique('texto')])
                                         </td>
                                         <td>
                                             <input type="number" step="0.01" min="0" name="variacoes[{{ $variacao->id }}][custo]"
-                                                   value="{{ $variacao->custo }}" placeholder="usa o padrão"
-                                                   class="form-control form-control-sm">
+                                                   value="{{ $variacao->custo }}" placeholder="{{ $variacao->semCusto() ? 'falta o custo' : 'usa o padrão' }}"
+                                                   class="form-control form-control-sm {{ $variacao->semCusto() ? 'border-warning' : '' }}">
                                         </td>
                                     </tr>
                                 @endforeach
@@ -115,8 +130,18 @@
     @empty
         <div class="card border-0 shadow-sm">
             <div class="card-body text-center text-muted py-5">
-                Nenhum produto ainda. Importe uma planilha em
-                <a href="{{ route('tiktok-shop.importar') }}">Importar pedidos</a>.
+                @if ($filtro === 'sem_custo')
+                    <i class="bi bi-check-circle text-success fs-3 d-block mb-2"></i>
+                    Todos os produtos{{ $busca !== '' ? ' com "' . $busca . '"' : '' }} já têm custo.
+                    @if ($busca !== '')
+                        <div class="mt-2"><a href="{{ route('catalogo.produtos', ['filtro' => 'sem_custo']) }}">Limpar a busca</a></div>
+                    @endif
+                @elseif ($busca !== '')
+                    Nenhum produto encontrado para "{{ $busca }}".
+                @else
+                    Nenhum produto ainda. Importe em
+                    <a href="{{ route('tiktok-shop.importar-produtos') }}">Importar produtos</a>.
+                @endif
             </div>
         </div>
     @endforelse

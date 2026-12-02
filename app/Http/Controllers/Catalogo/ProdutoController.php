@@ -15,17 +15,22 @@ class ProdutoController extends Controller
     public function lista(Request $requisicao)
     {
         $busca = trim((string) $requisicao->query('busca'));
+        $filtro = $requisicao->query('filtro') === 'sem_custo' ? 'sem_custo' : 'todos';
 
         $produtos = CatalogoProduto::query()
             ->with(['variacoes' => fn ($consulta) => $consulta->orderBy('nome'), 'variacoes.vinculos.loja'])
             ->when($busca !== '', fn ($consulta) => $consulta->where('nome', 'like', "%{$busca}%"))
+            ->when($filtro === 'sem_custo', fn ($consulta) => $consulta->semCusto())
             ->orderBy('nome')
             ->paginate(20)
             ->withQueryString();
 
         $pedidosSemCusto = PedidoMarketplace::whereNull('custo_total')->count();
+        $produtosSemCusto = CatalogoProduto::semCusto()
+            ->when($busca !== '', fn ($consulta) => $consulta->where('nome', 'like', "%{$busca}%"))
+            ->count();
 
-        return view('catalogo.produtos', compact('produtos', 'busca', 'pedidosSemCusto'));
+        return view('catalogo.produtos', compact('produtos', 'busca', 'filtro', 'pedidosSemCusto', 'produtosSemCusto'));
     }
 
     public function atualizar(Request $requisicao, CatalogoProduto $produto)
@@ -70,12 +75,32 @@ class ProdutoController extends Controller
             ? CatalogoProduto::with('variacoes.vinculos.loja')->whereKeyNot($produto->id)->find($requisicao->integer('destino'))
             : null;
 
+        // todos os outros produtos, os mais parecidos com este primeiro
+        $opcoes = CatalogoProduto::with('variacoes.vinculos.loja')->whereKeyNot($produto->id)->get()
+            ->each(fn ($opcao) => $opcao->parecido = $this->semelhanca($produto->nome, $opcao->nome))
+            ->sortByDesc('parecido')->values();
+
         return view('catalogo.juntar', [
             'produto' => $produto,
             'destino' => $destino,
             'pares' => $destino ? $juntador->sugerirPares($produto, $destino) : [],
-            'opcoes' => CatalogoProduto::whereKeyNot($produto->id)->orderBy('nome')->get(['id', 'nome']),
+            'opcoes' => $opcoes,
         ]);
+    }
+
+    /** 0 a 100: quantas palavras do nome os dois produtos têm em comum. */
+    private function semelhanca(string $a, string $b): int
+    {
+        $palavras = fn (string $texto) => collect(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(\Illuminate\Support\Str::ascii($texto))))
+            ->filter(fn ($palavra) => mb_strlen($palavra) > 2 && !in_array($palavra, ['kit', 'pesca', 'para', 'com', 'unidades', 'pcs', 'und'], true))
+            // plural simples: iscas -> isca, artificiais -> artificial
+            ->map(fn ($palavra) => preg_replace(['/ais$/', '/(?<=[a-z]{3})s$/'], ['al', ''], $palavra))
+            ->unique();
+
+        [$pa, $pb] = [$palavras($a), $palavras($b)];
+        $menor = min($pa->count(), $pb->count());
+
+        return $menor ? (int) round($pa->intersect($pb)->count() / $menor * 100) : 0;
     }
 
     public function juntar(Request $requisicao, CatalogoProduto $produto, JuntadorCatalogo $juntador)

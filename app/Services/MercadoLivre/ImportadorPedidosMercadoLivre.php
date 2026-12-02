@@ -202,6 +202,7 @@ class ImportadorPedidosMercadoLivre
             if ($variacao) {
                 CatalogoVinculo::create([
                     'loja_id' => $loja->id,
+                    'marketplace' => 'mercadolivre',
                     'sku_marketplace' => $item['sku_id'],
                     'catalogo_variacao_id' => $variacao->id,
                 ]);

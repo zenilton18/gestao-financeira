@@ -93,6 +93,7 @@ class ImportadorPedidosTikTok
             if ($opcoes->count() === 1) {
                 CatalogoVinculo::create([
                     'loja_id' => $loja->id,
+                    'marketplace' => 'tiktok',
                     'sku_marketplace' => $sku,
                     'catalogo_variacao_id' => $opcoes->first()->id,
                 ]);

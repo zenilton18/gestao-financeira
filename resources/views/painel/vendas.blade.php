@@ -177,13 +177,20 @@
             <div class="bloco p-3 h-100">
                 <strong class="d-block mb-3">Produtos que mais renderam (valor a liquidar)</strong>
                 @forelse ($topProdutos as $produto)
-                    <div class="mb-3">
-                        <div class="d-flex justify-content-between small mb-1 gap-3">
-                            <span class="text-truncate" title="{{ $produto['nome'] }}">{{ $produto['nome'] }}</span>
-                            <span class="text-nowrap tabular">{{ $dinheiro($produto['liquidar']) }} · {{ $produto['quantidade'] }} un.</span>
-                        </div>
-                        <div class="trilho">
-                            <div class="barra-produto" style="width: {{ max(2, $produto['liquidar'] / $maxProduto * 100) }}%"></div>
+                    <div class="mb-3 d-flex gap-2 align-items-center">
+                        @if ($produto['foto'])
+                            <img src="{{ $produto['foto'] }}" alt="" class="rounded border flex-shrink-0" style="width:36px;height:36px;object-fit:cover">
+                        @else
+                            <div class="rounded border bg-light flex-shrink-0" style="width:36px;height:36px"></div>
+                        @endif
+                        <div class="flex-grow-1" style="min-width:0">
+                            <div class="d-flex justify-content-between small mb-1 gap-3">
+                                <span class="text-truncate" title="{{ $produto['nome'] }}">{{ $produto['nome'] }}</span>
+                                <span class="text-nowrap tabular">{{ $dinheiro($produto['liquidar']) }} · {{ $produto['quantidade'] }} un.</span>
+                            </div>
+                            <div class="trilho">
+                                <div class="barra-produto" style="width: {{ max(2, $produto['liquidar'] / $maxProduto * 100) }}%"></div>
+                            </div>
                         </div>
                     </div>
                 @empty

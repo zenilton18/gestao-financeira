@@ -212,7 +212,7 @@ class ImportadorPedidosShopee
             }
 
             if ($variacao = CatalogoVariacao::where('sku', $item['sku_vendedor'])->first()) {
-                CatalogoVinculo::create(['loja_id' => $loja->id, 'sku_marketplace' => $item['sku_id'], 'catalogo_variacao_id' => $variacao->id]);
+                CatalogoVinculo::create(['loja_id' => $loja->id, 'marketplace' => 'shopee', 'sku_marketplace' => $item['sku_id'], 'catalogo_variacao_id' => $variacao->id]);
             }
         }
     }

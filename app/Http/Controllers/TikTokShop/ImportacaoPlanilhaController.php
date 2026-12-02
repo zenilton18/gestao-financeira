@@ -23,11 +23,12 @@ class ImportacaoPlanilhaController extends Controller
     public function ler(Request $requisicao, LeitorPlanilhaTikTok $leitor)
     {
         $requisicao->validate([
-            'planilha' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:10240'],
+            // pela extensão: o .xlsx do TikTok às vezes é identificado como "zip" pelo conteúdo
+            'planilha' => ['required', 'file', 'extensions:xlsx,xls,csv', 'max:10240'],
             'loja_id' => ['required', 'exists:lojas,id'],
         ], [
             'planilha.required' => 'Escolha a planilha exportada do TikTok Shop.',
-            'planilha.mimes' => 'O arquivo precisa ser .xlsx, .xls ou .csv.',
+            'planilha.extensions' => 'O arquivo precisa ser .xlsx, .xls ou .csv.',
             'loja_id.required' => 'Escolha a conta do TikTok.',
         ]);
 

@@ -41,7 +41,7 @@ class ImportacaoProdutosController extends Controller
                 fn ($arquivo) => $this->comExtensao($arquivo),
                 $requisicao->file('arquivos')
             ));
-            $resultado = $importador->importar($linhas, $loja);
+            $resultado = $importador->importar($linhas, $loja, 'tiktok');
         } catch (\Throwable $erro) {
             return back()->withInput()->withErrors(['arquivos' => 'Não consegui importar: ' . $erro->getMessage()]);
         }

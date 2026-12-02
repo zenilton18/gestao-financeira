@@ -34,4 +34,9 @@ class CatalogoVariacao extends Model
     {
         return (float) ($this->custo ?? $this->produto?->custo ?? 0);
     }
+
+    public function semCusto(): bool
+    {
+        return $this->custoEfetivo() <= 0;
+    }
 }

@@ -212,14 +212,29 @@ class PainelVendasController extends Controller
 
     private function topProdutos($pedidos): array
     {
+        // agrupa pelo produto do catálogo (o mesmo produto tem títulos diferentes em cada anúncio)
+        $catalogo = [];
+        foreach (\App\Models\CatalogoVinculo::with('variacao.produto')->get() as $vinculo) {
+            if ($produto = $vinculo->variacao?->produto) {
+                $catalogo[$vinculo->loja_id . '|' . $vinculo->sku_marketplace] = $produto;
+            }
+        }
+
         $produtos = [];
 
         foreach ($pedidos as $pedido) {
             foreach ($pedido->pedido_completo ?? [] as $item) {
-                $nome = trim(($item['produto'] ?? 'Sem nome'));
-                $produtos[$nome] ??= ['nome' => $nome, 'quantidade' => 0, 'liquidar' => 0.0];
-                $produtos[$nome]['quantidade'] += (int) ($item['quantidade'] ?? 0);
-                $produtos[$nome]['liquidar'] += (float) ($item['valor_receber'] ?? 0);
+                $produto = $catalogo[$pedido->loja_id . '|' . ($item['sku_id'] ?? '')] ?? null;
+                $chave = $produto ? 'p' . $produto->id : 'n' . trim($item['produto'] ?? 'Sem nome');
+
+                $produtos[$chave] ??= [
+                    'nome' => $produto?->nome ?? trim($item['produto'] ?? 'Sem nome'),
+                    'foto' => $produto?->urlFoto(),
+                    'quantidade' => 0,
+                    'liquidar' => 0.0,
+                ];
+                $produtos[$chave]['quantidade'] += (int) ($item['quantidade'] ?? 0);
+                $produtos[$chave]['liquidar'] += (float) ($item['valor_receber'] ?? 0);
             }
         }
 

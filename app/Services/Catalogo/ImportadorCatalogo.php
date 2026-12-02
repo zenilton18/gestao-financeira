@@ -31,8 +31,12 @@ class ImportadorCatalogo
     /** produto_externo => id do produto no catálogo */
     private array $grupos = [];
 
-    public function importar(array $linhas, Loja $loja): array
+    /** tiktok | mercadolivre | shopee — gravado em cada vínculo */
+    private ?string $marketplace = null;
+
+    public function importar(array $linhas, Loja $loja, ?string $marketplace = null): array
     {
+        $this->marketplace = $marketplace;
         $this->resultado = [
             'variacoes' => count($linhas),
             'vinculos_novos' => 0,
@@ -129,12 +133,17 @@ class ImportadorCatalogo
         if (!$vinculo) {
             CatalogoVinculo::create([
                 'loja_id' => $loja->id,
+                'marketplace' => $this->marketplace,
                 'sku_marketplace' => $linha['sku_externo'],
                 'catalogo_variacao_id' => $variacao->id,
             ]);
             $this->resultado['vinculos_novos']++;
 
             return;
+        }
+
+        if ($this->marketplace && !$vinculo->marketplace) {
+            $vinculo->update(['marketplace' => $this->marketplace]);
         }
 
         if ($vinculo->catalogo_variacao_id !== $variacao->id) {

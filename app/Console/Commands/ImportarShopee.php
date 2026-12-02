@@ -34,7 +34,7 @@ class ImportarShopee extends Command
         $this->info("Loja Shopee → conta {$loja->nome}");
 
         if ($this->argument('tipo') === 'produtos') {
-            $resultado = $catalogo->importar($leitor->ler(), $loja);
+            $resultado = $catalogo->importar($leitor->ler(), $loja, 'shopee');
             $this->line('  ' . collect($resultado)->map(fn ($n, $t) => "{$t}: {$n}")->join(' | '));
         } elseif ($this->option('a-liberar')) {
             $contagem = ['salvo' => 0, 'removido' => 0, 'ignorado' => 0, 'erro' => 0];

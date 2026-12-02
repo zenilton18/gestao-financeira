@@ -9,7 +9,7 @@ class CatalogoVinculo extends Model
 {
     protected $table = 'catalogo_vinculos';
 
-    protected $fillable = ['loja_id', 'sku_marketplace', 'catalogo_variacao_id'];
+    protected $fillable = ['loja_id', 'marketplace', 'sku_marketplace', 'catalogo_variacao_id'];
 
     public function loja(): BelongsTo
     {
@@ -19,5 +19,10 @@ class CatalogoVinculo extends Model
     public function variacao(): BelongsTo
     {
         return $this->belongsTo(CatalogoVariacao::class, 'catalogo_variacao_id');
+    }
+
+    public function nomeMarketplace(): string
+    {
+        return CustoAds::MARKETPLACES[$this->marketplace] ?? 'Outro';
     }
 }

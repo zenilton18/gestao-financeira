@@ -30,7 +30,7 @@ class ImportarProdutosMercadoLivre extends Command
         foreach (MercadoLivreConnection::where('active', true)->get() as $conexao) {
             $loja = $pedidos->lojaDaConexao($conexao);
             $linhas = $leitor->ler($conexao);
-            $resultado = $importador->importar($linhas, $loja);
+            $resultado = $importador->importar($linhas, $loja, 'mercadolivre');
 
             $this->info("Conta {$loja->nome} ({$conexao->nickname})");
             $this->line('  ' . collect($resultado)->map(fn ($n, $tipo) => "{$tipo}: {$n}")->join(' | '));
