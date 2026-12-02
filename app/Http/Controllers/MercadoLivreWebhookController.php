@@ -3,18 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\MercadoLivreConnection;
-use App\Services\MercadoLivre\ImportadorPedidosMercadoLivre;
-use App\Services\MercadoLivre\MercadoLivreOrderService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 class MercadoLivreWebhookController extends Controller
 {
-    public function receber(
-        Request $request,
-        MercadoLivreOrderService $mercadoLivreOrderService,
-        ImportadorPedidosMercadoLivre $importadorPedidos
-    ) {
+    public function receber(Request $request)
+    {
         $corpo = $request->getContent();
         $dados = json_decode($corpo, true);
 
@@ -96,48 +91,9 @@ class MercadoLivreWebhookController extends Controller
             'order_id' => $orderId,
         ]);
 
-        // Estrutura nova (pedidos_marketplace): painel de vendas e tela de pedidos
-        try {
-            $resultado = $importadorPedidos->importar($connection, (string) $orderId);
-
-            Log::info('[Mercado Livre Webhook] Pedido gravado na estrutura nova.', [
-                'order_id' => $orderId,
-                'resultado' => $resultado,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('[Mercado Livre Webhook] ERRO NA ESTRUTURA NOVA.', [
-                'order_id' => $orderId,
-                'erro' => $e->getMessage(),
-                'arquivo' => $e->getFile(),
-                'linha' => $e->getLine(),
-            ]);
-        }
-
-        // Estrutura antiga (tabela pedidos), mantida enquanto as telas antigas existirem
-        try {
-            Log::info('[Mercado Livre Webhook] Iniciando salvamento do pedido.', [
-                'order_id' => $orderId,
-            ]);
-
-            $pedido = $mercadoLivreOrderService->salvarPedido(
-                $connection,
-                (string) $orderId
-            );
-
-            Log::info('[Mercado Livre Webhook] PEDIDO PROCESSADO COM SUCESSO.', [
-                'order_id' => $orderId,
-                'pedido_id' => $pedido->id,
-                'topic' => $topic,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('[Mercado Livre Webhook] ERRO AO PROCESSAR PEDIDO.', [
-                'order_id' => $orderId,
-                'mercadolivre_user_id' => $mercadoLivreUserId,
-                'erro' => $e->getMessage(),
-                'arquivo' => $e->getFile(),
-                'linha' => $e->getLine(),
-            ]);
-        }
+        // Responde na hora e processa na fila: o ML desiste se a resposta demora mais de ~1 segundo
+        // (antes o pedido era buscado aqui mesmo e as notificações davam tempo esgotado).
+        \App\Jobs\ProcessarPedidoMercadoLivre::dispatch($connection->id, (string) $orderId);
 
         return response()->json(['ok' => true]);
     }

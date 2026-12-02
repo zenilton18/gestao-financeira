@@ -14,6 +14,8 @@ Artisan::command('inspire', function () {
 */
 Schedule::command('mercadolivre:importar-pedidos --a-liberar')->dailyAt('05:00')->withoutOverlapping();
 Schedule::command('shopee:importar pedidos --a-liberar')->dailyAt('05:20')->withoutOverlapping();
-Schedule::command('shopee:importar pedidos --dias=3')->dailyAt('05:40')->withoutOverlapping(); // pega algum pedido que o webhook tenha perdido
+// rede de segurança: de hora em hora pega algum pedido que o webhook tenha perdido
+Schedule::command('mercadolivre:importar-pedidos --dias=2')->hourlyAt(15)->withoutOverlapping();
+Schedule::command('shopee:importar pedidos --dias=2')->hourlyAt(35)->withoutOverlapping();
 Schedule::command('mercadolivre:importar-ads --dias=7')->dailyAt('06:00')->withoutOverlapping();
 Schedule::command('shopee:importar-ads --dias=7')->dailyAt('06:10')->withoutOverlapping();
