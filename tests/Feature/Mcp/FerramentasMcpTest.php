@@ -41,11 +41,12 @@ class FerramentasMcpTest extends TestCase
             ->assertOk()
             ->assertSee([
                 'quinta-feira, 17/12/2026',
-                'Shopee: 2 pedido(s), faturamento R$ 100,00, lucro R$ 30,00, ticket médio R$ 50,00, anúncios R$ 10,00, lucro depois dos anúncios R$ 20,00.',
-                'Mercado Livre: 1 pedido(s), faturamento R$ 80,00, lucro R$ 25,00',
+                'Shopee: 2 pedido(s), faturamento R$ 100,00, lucro das vendas (já sem taxas, frete e custo do produto, antes dos anúncios) R$ 30,00, ticket médio R$ 50,00, anúncios R$ 10,00, lucro real (depois dos anúncios) R$ 20,00.',
+                'Mercado Livre: 1 pedido(s), faturamento R$ 80,00, lucro das vendas (já sem taxas, frete e custo do produto, antes dos anúncios) R$ 25,00',
                 'TikTok Shop: sem vendas.',
-                'TOTAL: 3 pedido(s), faturamento R$ 180,00, lucro R$ 55,00, ticket médio R$ 60,00, anúncios R$ 15,00, lucro depois dos anúncios R$ 40,00.',
+                'TOTAL: 3 pedido(s), faturamento R$ 180,00, lucro das vendas (já sem taxas, frete e custo do produto, antes dos anúncios) R$ 55,00, ticket médio R$ 60,00, anúncios R$ 15,00, lucro real (depois dos anúncios) R$ 40,00.',
                 'antes: 1 pedido(s), R$ 40,00',
+                'Conta do lucro real (TOTAL): lucro das vendas R$ 55,00 − anúncios R$ 15,00 = R$ 40,00.',
                 'a última venda importada é de 10/12/2026',
             ]);
     }

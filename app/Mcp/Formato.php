@@ -40,12 +40,15 @@ class Formato
         foreach ($resumo['por_marketplace'] as $chave => $m) {
             $linhas[] = self::linhaTotais($m, $comparacao['por_marketplace'][$chave] ?? null);
         }
+        if ($resumo['ads_sem_marketplace'] > 0) {
+            $linhas[] = 'Anúncios gerais (sem marketplace definido): ' . self::reais($resumo['ads_sem_marketplace'])
+                . '. Não estão em nenhuma linha acima, só no TOTAL.';
+        }
         $linhas[] = '';
         $linhas[] = self::linhaTotais($resumo['total'], $comparacao['total'] ?? null, true);
-
-        if ($resumo['ads_sem_marketplace'] > 0) {
-            $linhas[] = 'Obs.: ' . self::reais($resumo['ads_sem_marketplace']) . ' de anúncios sem marketplace definido entram só no total.';
-        }
+        $t = $resumo['total'];
+        $linhas[] = 'Conta do lucro real (TOTAL): lucro das vendas ' . self::reais($t['lucro'])
+            . ' − anúncios ' . self::reais($t['anuncios']) . ' = ' . self::reais($t['lucro_depois_anuncios']) . '.';
 
         $semCusto = $resumo['total']['pedidos_sem_custo'];
         if ($semCusto > 0) {
@@ -68,16 +71,16 @@ class Formato
             $texto = "{$titulo}: sem vendas.";
         } else {
             $texto = "{$titulo}: {$m['pedidos']} pedido(s), faturamento " . self::reais($m['faturamento'])
-                . ', lucro ' . self::reais($m['lucro'])
+                . ', lucro das vendas (já sem taxas, frete e custo do produto, antes dos anúncios) ' . self::reais($m['lucro'])
                 . ', ticket médio ' . self::reais($m['ticket_medio'])
                 . ', anúncios ' . self::reais($m['anuncios'])
-                . ', lucro depois dos anúncios ' . self::reais($m['lucro_depois_anuncios']) . '.';
+                . ', lucro real (depois dos anúncios) ' . self::reais($m['lucro_depois_anuncios']) . '.';
         }
 
         if ($antes !== null && ($antes['pedidos'] > 0 || $m['pedidos'] > 0)) {
             $texto .= ' Comparado: pedidos ' . self::variacao($m['pedidos'], $antes['pedidos'])
                 . ', faturamento ' . self::variacao($m['faturamento'], $antes['faturamento'])
-                . ', lucro depois dos anúncios ' . self::variacao($m['lucro_depois_anuncios'], $antes['lucro_depois_anuncios'])
+                . ', lucro real ' . self::variacao($m['lucro_depois_anuncios'], $antes['lucro_depois_anuncios'])
                 . ' (antes: ' . $antes['pedidos'] . ' pedido(s), ' . self::reais($antes['faturamento']) . ').';
         }
 

@@ -14,7 +14,7 @@ use Laravel\Mcp\Server\Attributes\Version;
 
 #[Name('Meu Lucro Pro')]
 #[Version('1.0.0')]
-#[Instructions('Dados do sistema de gestão financeira da loja (vendas na Shopee, Mercado Livre e TikTok Shop, anúncios, contas a pagar, dívidas e pedidos pendentes). Tudo é somente leitura: não é possível criar, alterar ou apagar nada. Valores em reais e datas no horário de Brasília (America/Sao_Paulo); para datas use o formato AAAA-MM-DD. Responda em português do Brasil, de forma curta.')]
+#[Instructions('Dados do sistema de gestão financeira da loja (vendas na Shopee, Mercado Livre e TikTok Shop, anúncios, contas a pagar, dívidas e pedidos pendentes). Tudo é somente leitura: não é possível criar, alterar ou apagar nada. Valores em reais e datas no horário de Brasília (America/Sao_Paulo); para datas use o formato AAAA-MM-DD. Responda em português do Brasil, de forma curta. Lucro real = lucro das vendas menos todos os anúncios; use sempre o valor que a ferramenta devolve na linha "Conta do lucro real" e não refaça a soma das linhas por marketplace, porque os anúncios gerais (sem marketplace) só entram no TOTAL. Pedidos sem custo cadastrado ficam fora do lucro.')]
 class GestaoFinanceiraServer extends Server
 {
     protected array $tools = [
