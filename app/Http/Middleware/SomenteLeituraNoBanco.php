@@ -8,18 +8,26 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Trava de segurança do servidor MCP: coloca a conexão do MySQL em modo somente leitura
- * durante a requisição. Mesmo que alguma ferramenta tentasse gravar, o banco recusaria.
- * (Cada requisição do PHP abre a própria conexão, então isso não afeta o resto do sistema.)
+ * Trava de segurança do servidor MCP: enquanto a ferramenta roda, a conexão do MySQL fica em
+ * modo somente leitura. Mesmo que alguma ferramenta tentasse gravar, o banco recusaria.
+ * Ao terminar, a conexão volta ao normal (para não afetar o que vier depois no mesmo processo).
  */
 class SomenteLeituraNoBanco
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (DB::connection()->getDriverName() === 'mysql') {
+        $mysql = DB::connection()->getDriverName() === 'mysql';
+
+        if ($mysql) {
             DB::statement('SET SESSION TRANSACTION READ ONLY');
         }
 
-        return $next($request);
+        try {
+            return $next($request);
+        } finally {
+            if ($mysql) {
+                DB::statement('SET SESSION TRANSACTION READ WRITE');
+            }
+        }
     }
 }
