@@ -87,6 +87,18 @@ class CalculadoraLucro
         ])->save();
     }
 
+    /** Custos de uma loja de uma vez só (para importações em lote). */
+    public function custosDaLoja(int $lojaId): array
+    {
+        return $this->custosPorVinculo(fn ($consulta) => $consulta->where('loja_id', $lojaId));
+    }
+
+    /** Custo dos itens de um pedido com os custos já carregados; null se algum item não tem custo. */
+    public function custoDosItens(array $itens, int $lojaId, array $custos): ?float
+    {
+        return $this->somarCusto($itens, $lojaId, $custos);
+    }
+
     /** Custo unitário de cada "loja|ID do anúncio" (só os que têm custo maior que zero). */
     private function custosPorVinculo(?callable $filtro = null): array
     {

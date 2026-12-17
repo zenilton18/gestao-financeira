@@ -169,7 +169,10 @@ Route::middleware('auth')->group(function () {
     |--------------------------------------------------------------------------
     */
 
-    Route::get('/shopee/connect', function (ShopeeService $service) {
+    // ?loja_id=2 diz de qual conta (Bianca, Zenilton) é a loja Shopee que vai ser autorizada
+    Route::get('/shopee/connect', function (\Illuminate\Http\Request $request, ShopeeService $service) {
+        session(['shopee_conectar_loja' => $request->integer('loja_id') ?: null]);
+
         return redirect()->away($service->getAuthorizationUrl());
     })->name('shopee.connect');
 
@@ -368,4 +371,18 @@ Route::middleware('auth')->prefix('painel-vendas')->name('painel.vendas')->group
     Route::post('/ads', [\App\Http\Controllers\Painel\PainelVendasController::class, 'salvarAds'])->name('.ads.salvar');
     Route::post('/ads/mercadolivre', [\App\Http\Controllers\Painel\PainelVendasController::class, 'atualizarAdsMercadoLivre'])->name('.ads.mercadolivre');
     Route::delete('/ads/{custoAds}', [\App\Http\Controllers\Painel\PainelVendasController::class, 'excluirAds'])->name('.ads.excluir');
+});
+
+/*
+| Vigia da loja: alertas de promoções, rebate, ads, reputação e produtos parados
+*/
+Route::middleware('auth')->prefix('anuncios')->name('anuncios')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Painel\AnunciosController::class, 'index']);
+    Route::post('/atualizar', [\App\Http\Controllers\Painel\AnunciosController::class, 'atualizar'])->name('.atualizar');
+});
+
+Route::middleware('auth')->prefix('vigia')->name('vigia')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Painel\VigiaController::class, 'index']);
+    Route::post('/verificar', [\App\Http\Controllers\Painel\VigiaController::class, 'verificar'])->name('.verificar');
+    Route::post('/alertas/{alerta}/visto', [\App\Http\Controllers\Painel\VigiaController::class, 'marcarVisto'])->name('.visto');
 });

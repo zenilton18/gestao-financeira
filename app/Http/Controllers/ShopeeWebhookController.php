@@ -24,7 +24,8 @@ class ShopeeWebhookController extends Controller
         if ($orderSn) {
 
             ProcessShopeeOrder::dispatch(
-                $orderSn
+                (string) $orderSn,
+                $request->filled('shop_id') ? (string) $request->input('shop_id') : null
             );
 
             Log::info('Pedido enviado para fila', [

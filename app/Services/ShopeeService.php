@@ -16,14 +16,20 @@ class ShopeeService
         $this->partnerKey = trim(env('SHOPEE_PARTNER_KEY', ''));
     }
 
+    /** Link de autorização da Shopee (API v2, assinado). Quem entra na Shopee escolhe a loja. */
     public function getAuthorizationUrl(): string
     {
-        $url = 'https://open.shopee.com.br/auth';
-        $redirectUrl = 'https://meulucropro.com.br/shopee/callback';
+        $partnerId = (int) config('shopee.partner_id');
+        $caminho = '/api/v2/shop/auth_partner';
+        $momento = time();
+        $assinatura = hash_hmac('sha256', $partnerId . $caminho . $momento, (string) config('shopee.partner_key'));
 
-        return $url
-            . '?partner_id=' . $this->partnerId
-            . '&redirect=' . urlencode($redirectUrl);
+        return config('shopee.base_url') . $caminho . '?' . http_build_query([
+            'partner_id' => $partnerId,
+            'timestamp' => $momento,
+            'sign' => $assinatura,
+            'redirect' => 'https://meulucropro.com.br/shopee/callback',
+        ]);
     }
 
     /**

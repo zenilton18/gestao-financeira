@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            // /mcp (servidor do Claude) precisa de 401 em JSON, não de redirecionamento para o login
+            fn (Request $request) => $request->is('api/*') || $request->is('mcp'),
         );
     })->create();

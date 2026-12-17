@@ -15,6 +15,14 @@ class LeitorCatalogoShopee
     {
     }
 
+    public function paraConexao(\App\Models\ShopeeConnection $conexao): static
+    {
+        $copia = clone $this;
+        $copia->api = $this->api->paraConexao($conexao);
+
+        return $copia;
+    }
+
     public function ler(): array
     {
         $linhas = [];

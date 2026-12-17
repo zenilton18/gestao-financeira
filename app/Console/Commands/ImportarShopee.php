@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\PedidoMarketplace;
+use App\Models\ShopeeConnection;
 use App\Services\Catalogo\CalculadoraLucro;
 use App\Services\Catalogo\ImportadorCatalogo;
 use App\Services\Vendas\Shopee\ImportadorPedidosShopee;
@@ -14,6 +15,7 @@ use Illuminate\Support\Carbon;
  *   php artisan shopee:importar produtos
  *   php artisan shopee:importar pedidos --dias=240
  *   php artisan shopee:importar pedidos --a-liberar   (atualiza os que ainda não foram concluídos)
+ * Roda para todas as lojas Shopee conectadas.
  */
 class ImportarShopee extends Command
 {
@@ -25,20 +27,38 @@ class ImportarShopee extends Command
     protected $description = 'Importa produtos ou pedidos da Shopee para a estrutura nova';
 
     public function handle(
-        ImportadorPedidosShopee $pedidos,
-        LeitorCatalogoShopee $leitor,
+        ImportadorPedidosShopee $importador,
+        LeitorCatalogoShopee $leitorPadrao,
         ImportadorCatalogo $catalogo,
         CalculadoraLucro $calculadora
     ): int {
-        $loja = $pedidos->loja();
-        $this->info("Loja Shopee → conta {$loja->nome}");
+        foreach (ShopeeConnection::orderBy('id')->get() as $conexao) {
+            try {
+                $pedidos = $importador->paraConexao($conexao);
+                $loja = $pedidos->loja();
+                $this->info("Loja Shopee {$conexao->shop_id} → conta {$loja->nome}");
+                $this->importarLoja($pedidos, $leitorPadrao->paraConexao($conexao), $catalogo, $loja);
+            } catch (\Throwable $erro) {
+                $this->error("Loja Shopee {$conexao->shop_id}: erro ({$erro->getMessage()})");
+            }
+        }
 
+        [$recalculados, $semCusto] = $calculadora->recalcularSemCusto();
+        $this->info("Pedidos recalculados: {$recalculados} | ainda sem custo: {$semCusto}");
+
+        return self::SUCCESS;
+    }
+
+    private function importarLoja(ImportadorPedidosShopee $pedidos, LeitorCatalogoShopee $leitor, ImportadorCatalogo $catalogo, $loja): void
+    {
         if ($this->argument('tipo') === 'produtos') {
             $resultado = $catalogo->importar($leitor->ler(), $loja, 'shopee');
             $this->line('  ' . collect($resultado)->map(fn ($n, $t) => "{$t}: {$n}")->join(' | '));
         } elseif ($this->option('a-liberar')) {
             $contagem = ['salvo' => 0, 'removido' => 0, 'ignorado' => 0, 'erro' => 0];
-            foreach (PedidoMarketplace::where('marketplace', 'shopee')->where('status', 'a_liberar')->pluck('identificador_pedido') as $sn) {
+            $pendentes = PedidoMarketplace::where('marketplace', 'shopee')->where('loja_id', $loja->id)
+                ->where('status', 'a_liberar')->pluck('identificador_pedido');
+            foreach ($pendentes as $sn) {
                 try {
                     $contagem[$pedidos->importar((string) $sn)]++;
                 } catch (\Throwable $erro) {
@@ -54,10 +74,5 @@ class ImportarShopee extends Command
             );
             $this->line('  total: ' . collect($resultado)->map(fn ($n, $t) => "{$t}: {$n}")->join(' | '));
         }
-
-        [$recalculados, $semCusto] = $calculadora->recalcularSemCusto();
-        $this->info("Pedidos recalculados: {$recalculados} | ainda sem custo: {$semCusto}");
-
-        return self::SUCCESS;
     }
 }

@@ -43,6 +43,28 @@
             </span>
         </a>
 
+        {{-- Vigia da loja --}}
+        @php($alertasVigia = \App\Models\VigiaAlerta::whereNull('resolvido_em')->whereNull('visto_em')->whereIn('nivel', ['critico', 'atencao', 'oportunidade'])->count())
+        <a href="{{ route('vigia') }}"
+           class="menu-item {{ request()->routeIs('vigia*') ? 'active' : '' }}">
+            <i class="bi bi-binoculars"></i>
+            <span>
+                Vigia da loja
+                @if ($alertasVigia)
+                    <span class="badge rounded-pill bg-danger ms-1">{{ $alertasVigia }}</span>
+                @endif
+            </span>
+        </a>
+
+        {{-- Avaliação de ads --}}
+        <a href="{{ route('anuncios') }}"
+           class="menu-item {{ request()->routeIs('anuncios*') ? 'active' : '' }}">
+            <i class="bi bi-megaphone"></i>
+            <span>
+                Avaliação de ads
+            </span>
+        </a>
+
         {{-- Lista de pedidos (novo) --}}
         <a href="{{ route('vendas.pedidos') }}"
            class="menu-item {{ request()->routeIs('vendas.pedidos') ? 'active' : '' }}">

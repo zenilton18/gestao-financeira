@@ -22,6 +22,20 @@ class ImportadorAdsShopee
     ) {
     }
 
+    public function paraConexao(\App\Models\ShopeeConnection $conexao): static
+    {
+        $copia = clone $this;
+        $copia->api = $this->api->paraConexao($conexao);
+        $copia->pedidos = $this->pedidos->paraConexao($conexao);
+
+        return $copia;
+    }
+
+    public function nomeLoja(): string
+    {
+        return $this->pedidos->loja()->nome;
+    }
+
     /** @return array{dias: int, total: float} */
     public function importar(Carbon $inicio, Carbon $fim): array
     {

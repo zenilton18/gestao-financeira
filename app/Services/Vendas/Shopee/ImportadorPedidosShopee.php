@@ -36,9 +36,26 @@ class ImportadorPedidosShopee
     ) {
     }
 
+    /** Cópia do importador para outra loja Shopee conectada (Bianca, Zenilton...). */
+    public function paraConexao(ShopeeConnection $conexao): static
+    {
+        $copia = clone $this;
+        $copia->api = $this->api->paraConexao($conexao);
+
+        return $copia;
+    }
+
+    /** Conexão do webhook pelo shop_id (null se a loja não está conectada). */
+    public function paraLoja(int|string|null $shopId): ?static
+    {
+        $conexao = $shopId ? ShopeeConnection::where('shop_id', (string) $shopId)->first() : null;
+
+        return $conexao ? $this->paraConexao($conexao) : null;
+    }
+
     public function loja(): Loja
     {
-        $conexao = ShopeeConnection::firstOrFail();
+        $conexao = $this->api->conexao();
 
         return Loja::where('shopee_shop_id', (string) $conexao->shop_id)->first()
             ?? Loja::create([

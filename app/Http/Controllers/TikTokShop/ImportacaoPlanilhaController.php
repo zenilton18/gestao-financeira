@@ -22,6 +22,7 @@ class ImportacaoPlanilhaController extends Controller
     /** Passo 1: lê a planilha e mostra a prévia (ainda não grava nada). */
     public function ler(Request $requisicao, LeitorPlanilhaTikTok $leitor)
     {
+        set_time_limit(300);
         $requisicao->validate([
             // pela extensão: o .xlsx do TikTok às vezes é identificado como "zip" pelo conteúdo
             'planilha' => ['required', 'file', 'extensions:xlsx,xls,csv', 'max:10240'],
@@ -59,6 +60,7 @@ class ImportacaoPlanilhaController extends Controller
     /** Passo 2: grava pedidos, produtos e variações. */
     public function confirmar(Request $requisicao, LeitorPlanilhaTikTok $leitor, ImportadorPedidosTikTok $importador)
     {
+        set_time_limit(300); // planilha de um mês inteiro
         $dados = $requisicao->validate([
             'arquivo_temporario' => ['required', 'string', 'regex:/^[a-f0-9\-]{36}\.(xlsx|xls|csv)$/'],
             'loja_id' => ['required', 'exists:lojas,id'],

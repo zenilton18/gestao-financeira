@@ -101,11 +101,14 @@ class PainelVendasController extends Controller
             }
         }
 
-        try {
-            $r = app(\App\Services\Vendas\Shopee\ImportadorAdsShopee::class)->importar(Carbon::parse($dados['inicio']), $fim);
-            $resumo[] = 'Shopee: R$ ' . number_format($r['total'], 2, ',', '.');
-        } catch (\Throwable $erro) {
-            $resumo[] = "Shopee: erro ({$erro->getMessage()})";
+        foreach (\App\Models\ShopeeConnection::orderBy('id')->get() as $conexaoShopee) {
+            try {
+                $adsShopee = app(\App\Services\Vendas\Shopee\ImportadorAdsShopee::class)->paraConexao($conexaoShopee);
+                $r = $adsShopee->importar(Carbon::parse($dados['inicio']), $fim);
+                $resumo[] = "Shopee {$adsShopee->nomeLoja()}: R$ " . number_format($r['total'], 2, ',', '.');
+            } catch (\Throwable $erro) {
+                $resumo[] = "Shopee {$conexaoShopee->shop_id}: erro ({$erro->getMessage()})";
+            }
         }
 
         return back()->with('sucesso', 'Ads atualizados de ' . $inicio->format('d/m') . ' a ' . $fim->format('d/m') . ' — ' . implode(' · ', $resumo));

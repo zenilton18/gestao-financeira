@@ -36,3 +36,8 @@ $agendar('mercadolivre:importar-pedidos --dias=2')->hourlyAt(15);
 $agendar('shopee:importar pedidos --dias=2')->hourlyAt(35);
 $agendar('mercadolivre:importar-ads --dias=7')->dailyAt('06:00');
 $agendar('shopee:importar-ads --dias=7')->dailyAt('06:10');
+// o gasto de ads do dia (e de ontem) só fecha mais tarde: atualiza de hora em hora
+$agendar('mercadolivre:importar-ads --dias=2')->hourlyAt(45);
+$agendar('shopee:importar-ads --dias=2')->hourlyAt(50);
+// vigia da loja: promoções, rebate, ads, reputação e produtos parados (de 3 em 3 horas, das 7h às 22h)
+$agendar('vigia:verificar')->cron('5 7-22/3 * * *');

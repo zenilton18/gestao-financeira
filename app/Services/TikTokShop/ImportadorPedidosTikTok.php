@@ -44,14 +44,38 @@ class ImportadorPedidosTikTok
         $resultado['vinculados_pelo_nome'] = $this->vincularPeloNome($linhasDePedido, $loja);
         $resultado['produtos_nao_vinculados'] = $this->produtosNaoVinculados($linhasDePedido, $loja);
 
-        DB::transaction(function () use ($linhasDePedido, $loja, &$resultado) {
-            $porPedido = [];
-            foreach ($linhasDePedido as $linha) {
-                $porPedido[$linha['pedido']][] = $linha;
-            }
+        $porPedido = [];
+        foreach ($linhasDePedido as $linha) {
+            $porPedido[(string) $linha['pedido']][] = $linha;
+        }
 
-            foreach ($porPedido as $identificador => $itens) {
-                $this->salvarPedido((string) $identificador, $itens, $loja, $resultado);
+        // Tudo em lote (o banco fica em outro servidor: uma consulta por pedido estourava o tempo).
+        $existentes = [];
+        foreach (array_chunk(array_keys($porPedido), 500) as $lote) {
+            PedidoMarketplace::where('marketplace', 'tiktok')
+                ->whereIn('identificador_pedido', $lote)
+                ->get(['identificador_pedido', 'status', 'custo_total'])
+                ->each(function ($pedido) use (&$existentes) {
+                    $existentes[(string) $pedido->identificador_pedido] = $pedido;
+                });
+        }
+
+        $custos = $this->calculadora->custosDaLoja($loja->id);
+        $linhasParaGravar = [];
+
+        foreach ($porPedido as $identificador => $itens) {
+            $linha = $this->montarPedido((string) $identificador, $itens, $loja, $existentes[$identificador] ?? null, $custos, $resultado);
+            if ($linha) {
+                $linhasParaGravar[] = $linha;
+            }
+        }
+
+        $atualizar = ['loja_id', 'status', 'data_liquidacao', 'data_pedido', 'quantidade', 'valor_bruto', 'valor_venda',
+            'valor_liquidar', 'produtos', 'pedido_completo', 'custo_total', 'lucro', 'updated_at'];
+
+        DB::transaction(function () use ($linhasParaGravar, $atualizar) {
+            foreach (array_chunk($linhasParaGravar, 200) as $lote) {
+                PedidoMarketplace::upsert($lote, ['marketplace', 'identificador_pedido'], $atualizar);
             }
         });
 
@@ -67,11 +91,12 @@ class ImportadorPedidosTikTok
         $normalizar = fn (?string $texto) => preg_replace('/\s+/', ' ', mb_strtolower(trim((string) $texto)));
         $catalogo = null;
         $ligados = 0;
+        $jaLigados = array_flip(CatalogoVinculo::where('loja_id', $loja->id)->pluck('sku_marketplace')->map(fn ($s) => (string) $s)->all());
 
         foreach ($linhas as $linha) {
             $sku = (string) ($linha['sku_id'] ?? '');
 
-            if ($sku === '' || CatalogoVinculo::where('loja_id', $loja->id)->where('sku_marketplace', $sku)->exists()) {
+            if ($sku === '' || isset($jaLigados[$sku])) {
                 continue;
             }
 
@@ -97,6 +122,7 @@ class ImportadorPedidosTikTok
                     'sku_marketplace' => $sku,
                     'catalogo_variacao_id' => $opcoes->first()->id,
                 ]);
+                $jaLigados[$sku] = true;
                 $ligados++;
             }
         }
@@ -125,53 +151,55 @@ class ImportadorPedidosTikTok
         return array_values($faltando);
     }
 
-    private function salvarPedido(string $identificador, array $itens, Loja $loja, array &$resultado): void
+    /** Monta a linha do pedido para gravar em lote (null = não mexe: já liquidado). */
+    private function montarPedido(string $identificador, array $itens, Loja $loja, ?PedidoMarketplace $existente, array $custos, array &$resultado): ?array
     {
-        $produtos = array_map(
-            fn ($item) => trim(($item['produto'] ?? '') . ' — ' . ($item['variacao'] ?? ''), ' —')
-                . ' (x' . (int) ($item['quantidade'] ?? 1) . ')',
-            $itens
-        );
-
         $status = in_array(LeitorPlanilhaTikTok::LIQUIDADO, array_column($itens, 'status'), true)
             ? LeitorPlanilhaTikTok::LIQUIDADO
             : LeitorPlanilhaTikTok::A_LIBERAR;
 
-        $existente = PedidoMarketplace::where('marketplace', 'tiktok')
-            ->where('identificador_pedido', $identificador)
-            ->first();
-
         // Pedido já liquidado não volta a ser estimativa: mantém os valores pagos.
         if ($existente?->status === LeitorPlanilhaTikTok::LIQUIDADO && $status === LeitorPlanilhaTikTok::A_LIBERAR) {
             $resultado['ja_liquidados']++;
-            return;
+            return null;
         }
 
         if ($existente && $existente->status !== $status) {
             $resultado['viraram_liquidados']++;
         }
+        $existente ? $resultado['pedidos_atualizados']++ : $resultado['pedidos_novos']++;
 
-        $pedido = PedidoMarketplace::updateOrCreate(
-            ['marketplace' => 'tiktok', 'identificador_pedido' => $identificador],
-            [
-                'loja_id' => $loja->id,
-                'status' => $status,
-                'data_liquidacao' => $status === LeitorPlanilhaTikTok::LIQUIDADO
-                    ? $this->paraData($itens[0]['data_liquidacao'] ?? null)
-                    : null,
-                'data_pedido' => $this->paraData($itens[0]['data_pedido'] ?? null),
-                'quantidade' => (int) array_sum(array_column($itens, 'quantidade')),
-                'valor_bruto' => round(array_sum(array_column($itens, 'subtotal')), 2),
-                'valor_venda' => round(array_sum(array_column($itens, 'venda_liquida')), 2),
-                'valor_liquidar' => round(array_sum(array_column($itens, 'valor_receber')), 2),
-                'produtos' => implode("\n", $produtos),
-                'pedido_completo' => $itens,
-            ]
-        );
+        $liquidar = round(array_sum(array_column($itens, 'valor_receber')), 2);
+        // custo congelado: se o pedido já tinha custo, mantém; senão calcula agora
+        $custo = $existente?->custo_total !== null
+            ? (float) $existente->custo_total
+            : $this->calculadora->custoDosItens($itens, $loja->id, $custos);
+        $agora = now();
 
-        $this->calculadora->atualizar($pedido);
-
-        $pedido->wasRecentlyCreated ?$resultado['pedidos_novos']++ : $resultado['pedidos_atualizados']++;
+        return [
+            'marketplace' => 'tiktok',
+            'identificador_pedido' => $identificador,
+            'loja_id' => $loja->id,
+            'status' => $status,
+            'data_liquidacao' => $status === LeitorPlanilhaTikTok::LIQUIDADO
+                ? $this->paraData($itens[0]['data_liquidacao'] ?? null)?->toDateString()
+                : null,
+            'data_pedido' => $this->paraData($itens[0]['data_pedido'] ?? null)?->toDateString(),
+            'quantidade' => (int) array_sum(array_column($itens, 'quantidade')),
+            'valor_bruto' => round(array_sum(array_column($itens, 'subtotal')), 2),
+            'valor_venda' => round(array_sum(array_column($itens, 'venda_liquida')), 2),
+            'valor_liquidar' => $liquidar,
+            'produtos' => implode("\n", array_map(
+                fn ($item) => trim(($item['produto'] ?? '') . ' — ' . ($item['variacao'] ?? ''), ' —')
+                    . ' (x' . (int) ($item['quantidade'] ?? 1) . ')',
+                $itens
+            )),
+            'pedido_completo' => json_encode(array_values($itens), JSON_UNESCAPED_UNICODE),
+            'custo_total' => $custo === null ? null : round($custo, 2),
+            'lucro' => $custo === null ? null : round($liquidar - $custo, 2),
+            'created_at' => $agora,
+            'updated_at' => $agora,
+        ];
     }
 
     private function paraData(?string $texto): ?Carbon

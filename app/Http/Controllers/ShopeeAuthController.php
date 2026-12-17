@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Models\Loja;
 use App\Models\ShopeeConnection;
 use App\Services\Shopee\ShopeeAuthService;
 
@@ -14,24 +15,20 @@ class ShopeeAuthController extends Controller
         ShopeeAuthService $service
     )
     {
-
-        $token = $service->getAccessToken(
-            $request->code,
-            $request->shop_id
-        );
-
-
-        if (!empty($token['error'])) {
-
-            return redirect()
-                ->route('shopee.dashboard')
-                ->with(
-                    'error',
-                    'Erro ao conectar Shopee: '.$token['message']
-                );
-
+        if (!$request->filled('code') || !$request->filled('shop_id')) {
+            return redirect()->route('painel.vendas')
+                ->withErrors(['shopee' => 'A Shopee não devolveu a loja. Entre com a conta da loja (não a conta principal) e tente de novo.']);
         }
 
+        try {
+            $token = $service->getAccessToken(
+                $request->code,
+                $request->shop_id
+            );
+        } catch (\Throwable $erro) {
+            return redirect()->route('painel.vendas')
+                ->withErrors(['shopee' => 'Erro ao conectar Shopee: ' . $erro->getMessage()]);
+        }
 
 
         $connection = ShopeeConnection::updateOrCreate(
@@ -56,15 +53,19 @@ class ShopeeAuthController extends Controller
         );
 
 
+        // liga a loja Shopee à conta escolhida no link (?loja_id=...)
+        $mensagem = 'Shopee conectada! Loja ' . $connection->shop_id . '.';
+        $lojaId = session()->pull('shopee_conectar_loja');
+        $jaLigada = Loja::where('shopee_shop_id', (string) $connection->shop_id)->first();
 
-        return redirect()
+        if ($jaLigada) {
+            $mensagem .= " Conta {$jaLigada->nome}.";
+        } elseif ($lojaId && ($loja = Loja::find($lojaId))) {
+            $loja->update(['shopee_shop_id' => (string) $connection->shop_id]);
+            $mensagem .= " Ligada à conta {$loja->nome}. Os pedidos chegam pelo webhook e pela busca de hora em hora.";
+        }
 
-            ->route('shopee.dashboard')
-
-            ->with(
-                'success',
-                'Shopee conectada com sucesso! Loja '.$connection->shop_id.' ativa.'
-            );
+        return redirect()->route('painel.vendas')->with('sucesso', $mensagem);
 
     }
 

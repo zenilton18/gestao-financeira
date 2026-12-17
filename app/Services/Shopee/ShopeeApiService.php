@@ -34,11 +34,29 @@ class ShopeeApiService
         $this->baseUrl = config('shopee.base_url');
 
 
-        $this->connection = ShopeeConnection::firstOrFail();
+        // padrão: a primeira loja conectada; para outra loja use paraConexao()
+        $this->connection = ShopeeConnection::orderBy('id')->firstOrFail();
 
 
         $this->checkToken();
 
+    }
+
+
+    /** Cópia do serviço apontando para outra loja Shopee conectada. */
+    public function paraConexao(ShopeeConnection $conexao): static
+    {
+        $copia = clone $this;
+        $copia->connection = $conexao;
+        $copia->checkToken();
+
+        return $copia;
+    }
+
+
+    public function conexao(): ShopeeConnection
+    {
+        return $this->connection;
     }
 
 
