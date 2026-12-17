@@ -24,27 +24,46 @@ class ConsultasGestao
 {
     public const MARKETPLACES = ['shopee' => 'Shopee', 'mercadolivre' => 'Mercado Livre', 'tiktok' => 'TikTok Shop'];
 
-    /** Resumo de vendas de um intervalo (datas inclusivas). */
-    public function resumoVendas(Carbon $inicio, Carbon $fim): array
+    /**
+     * Resumo de vendas de um intervalo (datas inclusivas), opcionalmente de uma loja só.
+     * "lucro" de cada pedido = valor a receber do marketplace − custo do produto (CalculadoraLucro);
+     * o gasto com anúncios NÃO está nele e é descontado aqui, uma vez só.
+     */
+    public function resumoVendas(Carbon $inicio, Carbon $fim, ?Loja $loja = null): array
     {
         $de = $inicio->toDateString();
         $ate = $fim->toDateString();
 
         $pedidos = PedidoMarketplace::query()
             ->whereBetween('data_pedido', [$de, $ate])
-            ->get(['marketplace', 'valor_venda', 'valor_liquidar', 'lucro', 'custo_total']);
+            ->when($loja, fn ($q) => $q->where('loja_id', $loja->id))
+            ->get(['loja_id', 'marketplace', 'valor_venda', 'valor_liquidar', 'lucro', 'custo_total']);
 
         $ads = CustoAds::query()
             ->whereBetween('data', [$de, $ate])
-            ->get(['marketplace', 'valor']);
+            ->when($loja, fn ($q) => $q->where('loja_id', $loja->id))
+            ->get(['loja_id', 'marketplace', 'valor']);
+
+        $nomesLojas = Loja::pluck('nome', 'id')->all();
 
         $porMarketplace = [];
         foreach (self::MARKETPLACES as $chave => $nome) {
-            $porMarketplace[$chave] = $this->totais(
-                $nome,
-                $pedidos->where('marketplace', $chave),
-                (float) $ads->where('marketplace', $chave)->sum('valor')
-            );
+            $doMarketplace = $pedidos->where('marketplace', $chave);
+            $adsDoMarketplace = $ads->where('marketplace', $chave);
+            $porMarketplace[$chave] = $this->totais($nome, $doMarketplace, (float) $adsDoMarketplace->sum('valor'));
+
+            // quebra por loja dentro do marketplace (só quando não filtrou uma loja)
+            $porMarketplace[$chave]['por_loja'] = [];
+            if (!$loja) {
+                $ids = $doMarketplace->pluck('loja_id')->merge($adsDoMarketplace->pluck('loja_id'))->unique()->sort();
+                foreach ($ids as $id) {
+                    $porMarketplace[$chave]['por_loja'][] = $this->totais(
+                        $id ? ($nomesLojas[$id] ?? "loja {$id}") : 'sem loja definida',
+                        $doMarketplace->where('loja_id', $id),
+                        (float) $adsDoMarketplace->where('loja_id', $id)->sum('valor')
+                    );
+                }
+            }
         }
 
         $semMarketplace = (float) $ads->whereNull('marketplace')->sum('valor');
@@ -52,11 +71,67 @@ class ConsultasGestao
         return [
             'inicio' => $de,
             'fim' => $ate,
+            'loja' => $loja?->nome,
             'por_marketplace' => $porMarketplace,
             'total' => $this->totais('Total', $pedidos, (float) $ads->sum('valor')),
             'ads_sem_marketplace' => round($semMarketplace, 2),
-            'ultima_venda_tiktok' => PedidoMarketplace::where('marketplace', 'tiktok')->max('data_pedido'),
+            'ultima_venda_tiktok' => PedidoMarketplace::where('marketplace', 'tiktok')->when($loja, fn ($q) => $q->where('loja_id', $loja->id))->max('data_pedido'),
         ];
+    }
+
+    /** Lojas cadastradas e em quais marketplaces cada uma tem vendas ou conexão. */
+    public function lojas(): array
+    {
+        $vendas = PedidoMarketplace::query()
+            ->where('data_pedido', '>=', Carbon::today()->subDays(90)->toDateString())
+            ->selectRaw('loja_id, marketplace, count(*) as pedidos, max(data_pedido) as ultima')
+            ->groupBy('loja_id', 'marketplace')
+            ->get()
+            ->groupBy('loja_id');
+
+        return Loja::orderBy('nome')->get()->map(function (Loja $loja) use ($vendas) {
+            $marketplaces = [];
+            foreach ($vendas->get($loja->id, collect()) as $linha) {
+                $marketplaces[$linha->marketplace] = [
+                    'nome' => self::MARKETPLACES[$linha->marketplace] ?? $linha->marketplace,
+                    'pedidos_90_dias' => (int) $linha->pedidos,
+                    'ultima_venda' => Carbon::parse($linha->ultima)->toDateString(),
+                ];
+            }
+
+            return [
+                'nome' => $loja->nome,
+                'marketplaces' => $marketplaces,
+                'conectada_mercado_livre' => !empty($loja->externo_id),
+                'conectada_shopee' => !empty($loja->shopee_shop_id),
+            ];
+        })->all();
+    }
+
+    /**
+     * Acha a loja pelo nome dito pelo usuário ("Zenilton", "loja do zenilton", "BIANCA"...):
+     * sem diferenciar maiúsculas nem acentos. Devolve null se não achar ou se for ambíguo.
+     */
+    public function acharLoja(string $texto): ?Loja
+    {
+        $normalizar = fn (string $t) => trim(preg_replace('/\s+/', ' ', mb_strtolower(\Illuminate\Support\Str::ascii($t))));
+        $procurado = $normalizar($texto);
+        if ($procurado === '') {
+            return null;
+        }
+
+        $lojas = Loja::all();
+        $exata = $lojas->first(fn ($l) => $normalizar($l->nome) === $procurado);
+        if ($exata) {
+            return $exata;
+        }
+
+        $parecidas = $lojas->filter(function ($l) use ($normalizar, $procurado) {
+            $nome = $normalizar($l->nome);
+            return $nome !== '' && (str_contains($procurado, $nome) || str_contains($nome, $procurado));
+        });
+
+        return $parecidas->count() === 1 ? $parecidas->first() : null;
     }
 
     private function totais(string $nome, $pedidos, float $ads): array
@@ -80,7 +155,7 @@ class ConsultasGestao
     }
 
     /** Produtos mais vendidos no intervalo (pelo catálogo quando o anúncio está vinculado). */
-    public function maisVendidos(Carbon $inicio, Carbon $fim, int $limite = 10): array
+    public function maisVendidos(Carbon $inicio, Carbon $fim, int $limite = 10, ?Loja $loja = null): array
     {
         $nomes = [];
         foreach (CatalogoVinculo::with('variacao.produto')->get() as $vinculo) {
@@ -94,6 +169,7 @@ class ConsultasGestao
         $produtos = [];
         PedidoMarketplace::query()
             ->whereBetween('data_pedido', [$inicio->toDateString(), $fim->toDateString()])
+            ->when($loja, fn ($q) => $q->where('loja_id', $loja->id))
             ->select(['id', 'loja_id', 'marketplace', 'pedido_completo'])
             ->chunkById(500, function ($pedidos) use (&$produtos, $nomes) {
                 foreach ($pedidos as $pedido) {
@@ -208,10 +284,12 @@ class ConsultasGestao
      * Pedidos ainda não enviados ou com problema (tabela "pedidos", que guarda o status de envio).
      * TikTok vem por planilha e não tem status de envio.
      */
-    public function pedidosPendentes(int $dias = 30): array
+    public function pedidosPendentes(int $dias = 30, ?Loja $loja = null): array
     {
         $desde = Carbon::now()->subDays($dias);
         $lojasMl = Loja::whereNotNull('externo_id')->pluck('nome', 'externo_id')->all();
+        $lojasShopee = Loja::whereNotNull('shopee_shop_id')->pluck('nome', 'shopee_shop_id')->all();
+        $nomesLojas = Loja::pluck('nome', 'id')->all();
         $agora = Carbon::now();
         $resultado = ['shopee' => ['a_enviar' => [], 'problema' => []], 'mercadolivre' => ['a_enviar' => [], 'problema' => []]];
 
@@ -221,6 +299,31 @@ class ConsultasGestao
             ->whereNotIn('status_marketplace', ['CANCELLED', 'COMPLETED', 'cancelled', 'invalid'])
             ->orderBy('data_pedido')
             ->get(['origem', 'pedido_externo', 'mercadolivre_user_id', 'status_marketplace', 'nome_cliente', 'valor_total', 'data_pedido', 'dados_marketplace']);
+
+        // loja de cada pedido da Shopee: pelo pedido já importado; senão pelo shop_id; senão a única loja conectada
+        $lojaPedidoShopee = PedidoMarketplace::where('marketplace', 'shopee')
+            ->whereIn('identificador_pedido', $pedidos->where('origem', 'shopee')->pluck('pedido_externo')->all())
+            ->pluck('loja_id', 'identificador_pedido')->all();
+        $nomeLojaShopee = function ($pedido, array $dados) use ($lojaPedidoShopee, $nomesLojas, $lojasShopee) {
+            if (isset($lojaPedidoShopee[$pedido->pedido_externo])) {
+                return $nomesLojas[$lojaPedidoShopee[$pedido->pedido_externo]] ?? null;
+            }
+            $shop = (string) ($dados['shop_id'] ?? '');
+            if ($shop !== '' && isset($lojasShopee[$shop])) {
+                return $lojasShopee[$shop];
+            }
+
+            return count($lojasShopee) === 1 ? reset($lojasShopee) : null;
+        };
+        $nomeLojaMl = fn ($pedido, array $dados) => $lojasMl[$pedido->mercadolivre_user_id ?: (string) data_get($dados, 'order.seller.id')] ?? null;
+
+        if ($loja) {
+            $pedidos = $pedidos->filter(function ($pedido) use ($loja, $nomeLojaShopee, $nomeLojaMl) {
+                $dados = $this->json($pedido->dados_marketplace);
+                $nome = $pedido->origem === 'shopee' ? $nomeLojaShopee($pedido, $dados) : $nomeLojaMl($pedido, $dados);
+                return $nome === $loja->nome;
+            })->values();
+        }
 
         $envioAoVivo = $this->enviosMlAoVivo($pedidos);
 
@@ -237,6 +340,7 @@ class ConsultasGestao
                 $status = $pedido->status_marketplace;
                 $prazo = !empty($dados['ship_by_date']) ? Carbon::createFromTimestamp($dados['ship_by_date'])->setTimezone(config('app.timezone')) : null;
                 $linha = $base + [
+                    'loja' => $nomeLojaShopee($pedido, $dados),
                     'situacao' => self::SITUACAO_SHOPEE[$status] ?? $status,
                     'prazo_envio' => $prazo?->format('Y-m-d H:i'),
                     'atrasado' => $prazo !== null && $prazo->lt($agora),
@@ -258,14 +362,13 @@ class ConsultasGestao
             $subStatus = $aoVivo ? ($aoVivo['substatus'] ?? null) : ($envio['substatus'] ?? null);
             if ($pedido->status_marketplace !== 'paid' || in_array($envio['logistic_type'] ?? '', ['fulfillment'], true)) {
                 if ($pedido->status_marketplace === 'partially_refunded') {
-                    $resultado['mercadolivre']['problema'][] = $base + ['loja' => $lojasMl[$pedido->mercadolivre_user_id] ?? null, 'situacao' => 'reembolso parcial'];
+                    $resultado['mercadolivre']['problema'][] = $base + ['loja' => $nomeLojaMl($pedido, $dados), 'situacao' => 'reembolso parcial'];
                 }
                 continue;
             }
 
-            $vendedor = $pedido->mercadolivre_user_id ?: (string) data_get($dados, 'order.seller.id');
             $linha = $base + [
-                'loja' => $lojasMl[$vendedor] ?? null,
+                'loja' => $nomeLojaMl($pedido, $dados),
                 'situacao' => (self::SITUACAO_ML[$subStatus] ?? self::SITUACAO_ML[$status] ?? trim("{$status} {$subStatus}"))
                     . ($aoVivo ? '' : ' (status guardado, pode estar desatualizado)'),
             ];
@@ -278,7 +381,7 @@ class ConsultasGestao
             }
         }
 
-        return $resultado + ['dias' => $dias, 'ml_ao_vivo' => $envioAoVivo['conferidos'], 'ml_sem_conferir' => $envioAoVivo['sem_conferir']];
+        return $resultado + ['dias' => $dias, 'loja' => $loja?->nome, 'ml_ao_vivo' => $envioAoVivo['conferidos'], 'ml_sem_conferir' => $envioAoVivo['sem_conferir']];
     }
 
     /**

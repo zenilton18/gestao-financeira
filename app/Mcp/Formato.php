@@ -39,6 +39,15 @@ class Formato
         $linhas = [];
         foreach ($resumo['por_marketplace'] as $chave => $m) {
             $linhas[] = self::linhaTotais($m, $comparacao['por_marketplace'][$chave] ?? null);
+            if (count($m['por_loja'] ?? []) > 1) {
+                foreach ($m['por_loja'] as $l) {
+                    $linhas[] = '   · loja ' . $l['nome'] . ': ' . $l['pedidos'] . ' pedido(s), faturamento ' . self::reais($l['faturamento'])
+                        . ', lucro das vendas ' . self::reais($l['lucro']) . ', anúncios ' . self::reais($l['anuncios'])
+                        . ', lucro real ' . self::reais($l['lucro_depois_anuncios']) . '.';
+                }
+            } elseif (count($m['por_loja'] ?? []) === 1) {
+                $linhas[] = '   · tudo da loja ' . $m['por_loja'][0]['nome'] . '.';
+            }
         }
         if ($resumo['ads_sem_marketplace'] > 0) {
             $linhas[] = 'Anúncios gerais (sem marketplace definido): ' . self::reais($resumo['ads_sem_marketplace'])

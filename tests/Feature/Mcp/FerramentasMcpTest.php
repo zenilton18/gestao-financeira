@@ -5,6 +5,7 @@ namespace Tests\Feature\Mcp;
 use App\Mcp\Servers\GestaoFinanceiraServer;
 use App\Mcp\Tools\ContasAPagar;
 use App\Mcp\Tools\DividasResumo;
+use App\Mcp\Tools\ListarLojas;
 use App\Mcp\Tools\PedidosPendentes;
 use App\Mcp\Tools\ResumoDoDia;
 use App\Mcp\Tools\VendasPeriodo;
@@ -66,7 +67,7 @@ class FerramentasMcpTest extends TestCase
         GestaoFinanceiraServer::tool(VendasPeriodo::class, ['data_inicio' => '2026-12-10', 'data_fim' => '2026-12-17'])
             ->assertOk()
             ->assertSee([
-                'Vendas de 10/12/2026 a 17/12/2026',
+                'Vendas de todas as lojas de 10/12/2026 a 17/12/2026',
                 'TikTok Shop: 1 pedido(s), faturamento R$ 40,00',
                 'TOTAL: 4 pedido(s), faturamento R$ 220,00',
                 '1. Chicote 30cm — Kit 20: 3 unidade(s), R$ 140,00 (Shopee, Mercado Livre)',
@@ -124,10 +125,58 @@ class FerramentasMcpTest extends TestCase
             ->assertDontSee(['SHP-OK', 'ML-ENTREGUE', 'ML-ANTIGO']);
     }
 
+    public function test_filtro_por_loja_e_quebra_por_loja(): void
+    {
+        $this->segundaLoja();
+
+        GestaoFinanceiraServer::tool(ResumoDoDia::class, ['data' => '2026-12-17'])
+            ->assertOk()
+            ->assertSee([
+                'Shopee: 3 pedido(s), faturamento R$ 120,00',
+                '· loja Bianca: 1 pedido(s), faturamento R$ 20,00, lucro das vendas R$ 6,00, anúncios R$ 4,00, lucro real R$ 2,00.',
+                '· loja Zenilton: 2 pedido(s), faturamento R$ 100,00, lucro das vendas R$ 30,00',
+            ]);
+
+        GestaoFinanceiraServer::tool(ResumoDoDia::class, ['data' => '2026-12-17', 'loja' => 'BIANCA'])
+            ->assertOk()
+            ->assertSee([
+                'Resumo da loja Bianca',
+                'Shopee: 1 pedido(s), faturamento R$ 20,00, lucro das vendas (já sem taxas, frete e custo do produto, antes dos anúncios) R$ 6,00, ticket médio R$ 20,00, anúncios R$ 4,00, lucro real (depois dos anúncios) R$ 2,00.',
+                'Mercado Livre: sem vendas.',
+            ]);
+
+        GestaoFinanceiraServer::tool(VendasPeriodo::class, ['data_inicio' => '2026-12-01', 'data_fim' => '2026-12-17', 'loja' => 'loja do zenilton'])
+            ->assertOk()
+            ->assertSee(['Vendas da loja Zenilton', 'TOTAL: 5 pedido(s), faturamento R$ 260,00'])
+            ->assertDontSee('Bianca');
+
+        GestaoFinanceiraServer::tool(ResumoDoDia::class, ['loja' => 'Fulano'])->assertHasErrors(['Loja não encontrada']);
+    }
+
+    public function test_listar_lojas_e_pendentes_de_uma_loja(): void
+    {
+        $this->segundaLoja();
+
+        GestaoFinanceiraServer::tool(ListarLojas::class)
+            ->assertOk()
+            ->assertSee([
+                'Lojas cadastradas: 2.',
+                'Loja Bianca:',
+                'Loja Zenilton:',
+                '- Shopee: 3 pedido(s) nos últimos 90 dias, última venda em 17/12/2026',
+                '- Mercado Livre (conectada por API): 1 pedido(s)',
+            ]);
+
+        GestaoFinanceiraServer::tool(PedidosPendentes::class, ['loja' => 'bianca'])
+            ->assertOk()
+            ->assertSee(['Pedidos pendentes da loja Bianca', 'Mercado Livre: 1 a enviar, 0 com problema.', 'pedido ML-BIA (Bianca)', 'Shopee: 0 a enviar'])
+            ->assertDontSee(['ML-ETQ', 'ML-NF']);
+    }
+
     public function test_todas_as_ferramentas_sao_somente_leitura(): void
     {
         GestaoFinanceiraServer::tools()->assertRegistered([
-            ResumoDoDia::class, VendasPeriodo::class, ContasAPagar::class, DividasResumo::class, PedidosPendentes::class,
+            ResumoDoDia::class, VendasPeriodo::class, ContasAPagar::class, DividasResumo::class, PedidosPendentes::class, ListarLojas::class,
         ]);
 
         foreach ((new \ReflectionClass(GestaoFinanceiraServer::class))->getDefaultProperties()['tools'] as $classe) {
@@ -200,6 +249,21 @@ class FerramentasMcpTest extends TestCase
             $t->string('status_marketplace')->nullable(); $t->string('nome_cliente')->nullable(); $t->decimal('valor_total', 12, 2)->default(0);
             $t->longText('dados_marketplace')->nullable(); $t->timestamp('data_pedido')->nullable(); $t->timestamps();
         });
+    }
+
+    private function segundaLoja(): void
+    {
+        DB::table('lojas')->insert(['id' => 2, 'marketplace' => 'tiktok', 'nome' => 'Bianca', 'externo_id' => '3786711711']);
+        DB::table('pedidos_marketplace')->insert([
+            'marketplace' => 'shopee', 'loja_id' => 2, 'identificador_pedido' => 'B1', 'data_pedido' => '2026-12-17', 'quantidade' => 1,
+            'valor_bruto' => 20, 'valor_venda' => 20, 'valor_liquidar' => 14, 'custo_total' => 8, 'lucro' => 6, 'pedido_completo' => '[]',
+        ]);
+        DB::table('custos_ads')->insert(['loja_id' => 2, 'marketplace' => 'shopee', 'data' => '2026-12-17', 'valor' => 4, 'origem' => 'api']);
+        DB::table('custos_ads')->where('loja_id', null)->update(['loja_id' => 3]);
+        DB::table('pedidos')->insert([
+            'origem' => 'mercadolivre', 'pedido_externo' => 'ML-BIA', 'mercadolivre_user_id' => '3786711711', 'status_marketplace' => 'paid', 'valor_total' => 40,
+            'data_pedido' => now()->subDay(), 'dados_marketplace' => json_encode(['shipment' => ['status' => 'ready_to_ship', 'substatus' => 'printed']]),
+        ]);
     }
 
     private function popular(): void
